@@ -26,7 +26,7 @@ async def create_producer_with_retries(max_attempts: int = 30) -> AIOKafkaProduc
         try:
             await producer.start()
             return producer
-        except Exception:  # noqa: BLE001
+        except Exception:
             with suppress(Exception):
                 await producer.stop()
             if attempt == max_attempts:
