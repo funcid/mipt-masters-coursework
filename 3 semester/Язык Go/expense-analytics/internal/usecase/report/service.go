@@ -26,7 +26,7 @@ func NewService(
 	log *slog.Logger,
 ) *Service {
 	if ttl <= 0 {
-		ttl = 2 * time.Minute
+		ttl = 30 * time.Second
 	}
 	if log == nil {
 		log = slog.Default()
@@ -47,7 +47,7 @@ func (s *Service) Summary(ctx context.Context, userID string, from, to time.Time
 
 	from = from.UTC().Truncate(24 * time.Hour)
 	to = to.UTC().Truncate(24 * time.Hour)
-	cacheKey := fmt.Sprintf("report:%s:%s:%s", userID, from.Format("2006-01-02"), to.Format("2006-01-02"))
+	cacheKey := domain.ReportSummaryCacheKey(userID, from.Format("2006-01-02"), to.Format("2006-01-02"))
 
 	if s.cache != nil {
 		if cached, ok, err := s.cache.Get(ctx, cacheKey); err == nil && ok && cached != nil {

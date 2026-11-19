@@ -40,17 +40,18 @@ func main() {
 	}
 	defer db.Close()
 
-	cache, err := rediscache.New(cfg.RedisAddr, cfg.RedisDB)
+	cache, err := rediscache.New(cfg.RedisAddr, cfg.RedisDB, cfg.RedisPassword)
 	if err != nil {
 		log.Error("redis", "err", err)
 		os.Exit(1)
 	}
 	defer cache.Close()
+	log.Info("redis connected", "addr", cfg.RedisAddr, "db", cfg.RedisDB)
 
 	txRepo := postgres.NewTransactionRepo(db)
 	budgetRepo := postgres.NewBudgetRepo(db)
 	txSvc := txuc.NewService(txRepo, budgetRepo, cache, log)
-	budgetSvc := budgetuc.NewService(budgetRepo, cache)
+	budgetSvc := budgetuc.NewService(budgetRepo, cache, cfg.BudgetCacheTTL)
 	reportSvc := reportuc.NewService(txRepo, budgetRepo, cache, cfg.ReportCacheTTL, log)
 	csvSvc := csvio.NewService(txSvc)
 

@@ -27,7 +27,18 @@ type UserRepository interface {
 type ReportCache interface {
 	Get(ctx context.Context, key string) (*SummaryReport, bool, error)
 	Set(ctx context.Context, key string, report SummaryReport, ttl time.Duration) error
+	GetBudgets(ctx context.Context, key string) ([]Budget, bool, error)
+	SetBudgets(ctx context.Context, key string, budgets []Budget, ttl time.Duration) error
+	Del(ctx context.Context, keys ...string) error
 	InvalidateUser(ctx context.Context, userID string) error
+}
+
+func ReportSummaryCacheKey(userID, from, to string) string {
+	return "report:summary:" + userID + ":" + from + ":" + to
+}
+
+func BudgetsCacheKey(userID string) string {
+	return "budgets:all:" + userID
 }
 
 type TokenService interface {

@@ -16,13 +16,15 @@ type Config struct {
 	LedgerGRPCAddr  string
 	AuthGRPCAddr    string
 
-	PostgresDSN string
-	RedisAddr   string
-	RedisDB     int
+	PostgresDSN   string
+	RedisAddr     string
+	RedisDB       int
+	RedisPassword string
 
-	JWTSecret     string
-	JWTExpiresIn  time.Duration
+	JWTSecret      string
+	JWTExpiresIn   time.Duration
 	ReportCacheTTL time.Duration
+	BudgetCacheTTL time.Duration
 }
 
 func Load(envFiles ...string) (Config, error) {
@@ -39,9 +41,11 @@ func Load(envFiles ...string) (Config, error) {
 			"postgres://expense:expense@localhost:5432/expense?sslmode=disable"),
 		RedisAddr:      getEnv("REDIS_ADDR", "localhost:6379"),
 		RedisDB:        getEnvInt("REDIS_DB", 0),
+		RedisPassword:  os.Getenv("REDIS_PASSWORD"),
 		JWTSecret:      getEnv("JWT_SECRET", "dev-secret-change-me"),
 		JWTExpiresIn:   getEnvDuration("JWT_EXPIRES_IN", 24*time.Hour),
-		ReportCacheTTL: getEnvDuration("REPORT_CACHE_TTL", 2*time.Minute),
+		ReportCacheTTL: getEnvDuration("REPORT_CACHE_TTL", 30*time.Second),
+		BudgetCacheTTL: getEnvDuration("BUDGET_CACHE_TTL", 20*time.Second),
 	}
 
 	if cfg.JWTSecret == "" || cfg.JWTSecret == "change-me" {

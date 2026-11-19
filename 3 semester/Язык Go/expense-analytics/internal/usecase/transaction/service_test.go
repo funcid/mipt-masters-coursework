@@ -12,7 +12,7 @@ import (
 )
 
 type memTxRepo struct {
-	mu   sync.Mutex
+	mu    sync.Mutex
 	items []domain.Transaction
 }
 
@@ -101,7 +101,14 @@ func (noopCache) Get(context.Context, string) (*domain.SummaryReport, bool, erro
 	return nil, false, nil
 }
 func (noopCache) Set(context.Context, string, domain.SummaryReport, time.Duration) error { return nil }
-func (noopCache) InvalidateUser(context.Context, string) error                           { return nil }
+func (noopCache) GetBudgets(context.Context, string) ([]domain.Budget, bool, error) {
+	return nil, false, nil
+}
+func (noopCache) SetBudgets(context.Context, string, []domain.Budget, time.Duration) error {
+	return nil
+}
+func (noopCache) Del(context.Context, ...string) error         { return nil }
+func (noopCache) InvalidateUser(context.Context, string) error { return nil }
 
 func TestCreate_RejectsWhenBudgetExceeded(t *testing.T) {
 	t.Parallel()

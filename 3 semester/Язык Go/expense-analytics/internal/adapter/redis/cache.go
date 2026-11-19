@@ -14,8 +14,8 @@ type ReportCache struct {
 	client *redis.Client
 }
 
-func New(addr string, db int) (*ReportCache, error) {
-	client := redis.NewClient(&redis.Options{Addr: addr, DB: db})
+func New(addr string, db int, password string) (*ReportCache, error) {
+	client := redis.NewClient(&redis.Options{Addr: addr, DB: db, Password: password})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {
@@ -47,18 +47,45 @@ func (c *ReportCache) Set(ctx context.Context, key string, report domain.Summary
 	return c.client.Set(ctx, key, raw, ttl).Err()
 }
 
+func (c *ReportCache) GetBudgets(ctx context.Context, key string) ([]domain.Budget, bool, error) {
+	raw, err := c.client.Get(ctx, key).Bytes()
+	if err == redis.Nil {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	var budgets []domain.Budget
+	if err := json.Unmarshal(raw, &budgets); err != nil {
+		return nil, false, err
+	}
+	return budgets, true, nil
+}
+
+func (c *ReportCache) SetBudgets(ctx context.Context, key string, budgets []domain.Budget, ttl time.Duration) error {
+	raw, err := json.Marshal(budgets)
+	if err != nil {
+		return err
+	}
+	return c.client.Set(ctx, key, raw, ttl).Err()
+}
+
+func (c *ReportCache) Del(ctx context.Context, keys ...string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	return c.client.Del(ctx, keys...).Err()
+}
+
 func (c *ReportCache) InvalidateUser(ctx context.Context, userID string) error {
-	pattern := fmt.Sprintf("report:%s:*", userID)
+	pattern := fmt.Sprintf("report:summary:%s:*", userID)
 	iter := c.client.Scan(ctx, 0, pattern, 100).Iterator()
-	var keys []string
+	keys := []string{domain.BudgetsCacheKey(userID)}
 	for iter.Next(ctx) {
 		keys = append(keys, iter.Val())
 	}
 	if err := iter.Err(); err != nil {
 		return err
-	}
-	if len(keys) == 0 {
-		return nil
 	}
 	return c.client.Del(ctx, keys...).Err()
 }

@@ -64,6 +64,7 @@ services:
       LEDGER_GRPC_ADDR: ":9091"
       POSTGRES_DSN: postgres://expense:expense@postgres:5432/expense?sslmode=disable
       REDIS_ADDR: redis:6379
+      REDIS_DB: 0
     depends_on:
       migrate:
         condition: service_completed_successfully

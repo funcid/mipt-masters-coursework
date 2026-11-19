@@ -7,7 +7,7 @@
  Google Sheets ──HTTP/JWT──▶ Gateway ──gRPC──▶ Auth
                                │
                                └──gRPC──▶ Ledger ──▶ PostgreSQL
-                                              └──▶ Redis (report cache)
+                                              └──▶ Redis (report + budgets cache)
 ```
 
 ## Быстрый старт
@@ -73,6 +73,8 @@ curl -s "http://localhost:8080/api/reports/summary?from=2024-05-01&to=2024-05-31
 # первый вызов: "cache_hit": false  (miss в логах ledger)
 # второй вызов: "cache_hit": true   (hit в логах ledger)
 ```
+
+Список бюджетов кэшируется в Redis ключом `budgets:all:<user_id>` на 20 секунд. После `POST /api/budgets` ключ удаляется.
 
 ### CSV
 
@@ -159,7 +161,7 @@ docker-compose.yml
 | Goose миграции + upsert бюджета | `migrations/`, `BudgetRepo.Upsert` |
 | Budget reject + report + CSV | use case + `/api/reports/summary` + export/import |
 | Unit + HTTP tests + cover.out | `*_test.go` |
-| Redis cache TTL + hit/miss logs | `report.Service` + slog |
+| Redis cache TTL + hit/miss logs | `report.Service` + `budget.Service` + slog |
 | gRPC Ledger отдельным процессом | `cmd/ledger` |
 | JWT middleware | Gateway + Auth |
 | Google Sheets | `google-sheets/Code.gs` |
