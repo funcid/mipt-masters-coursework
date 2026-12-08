@@ -12,7 +12,6 @@ EXCLUDE_DIRS = {
     "scripts",
 }
 COLLAPSE_DIRS = {
-    "notebooks",
     "misc",
     "lms-downloads",
     "src",
@@ -22,6 +21,8 @@ COLLAPSE_DIRS = {
     "english self-study",
     "custdev",
 }
+# Папки-«курсы»: показываем состав первого уровня, без полной рекурсии.
+COURSE_DIRS = {"notebooks", "services"}
 EXCLUDE_FILES = {"README.md"}
 INCLUDE_EXTS = {".md", ".ipynb", ".java", ".kt", ".py", ".pptx", ".docx"}
 
@@ -77,7 +78,11 @@ def is_excluded_dir(name: str) -> bool:
 
 
 def should_collapse(name: str) -> bool:
-    return name in COLLAPSE_DIRS or name.lower() == "services"
+    return name in COLLAPSE_DIRS
+
+
+def is_course_dir(name: str) -> bool:
+    return name.lower() in COURSE_DIRS
 
 
 def count_files(dir_path: str) -> int:
@@ -89,41 +94,49 @@ def count_files(dir_path: str) -> int:
     return file_count
 
 
-def collapsed_children(dir_path: str, level: int) -> list[str]:
-    """Первый уровень внутри свёрнутой папки: сабмодули со ссылкой, иначе (N files)."""
-    projects = []
-    entries = [
-        e for e in os.listdir(dir_path)
-        if not is_excluded_dir(e)
-    ]
-    for entry in sorted(entries, key=str.lower):
-        path = os.path.join(dir_path, entry)
-        if not os.path.isdir(path):
-            continue
-        rel_path = os.path.relpath(path, ".").replace("\\", "/")
-        link = f"[{entry}]({urllib.parse.quote(rel_path)})"
-        indent = "  " * level
-        is_sub = is_submodule(path) or rel_path in submodules
-        sub_url = submodules.get(rel_path)
-        if is_sub:
-            if sub_url:
-                projects.append(f"{indent}- {link} 🔗 [submodule]({sub_url})")
-            else:
-                projects.append(f"{indent}- {link} 🔗 [submodule]")
-        else:
-            files_count = count_files(path)
-            projects.append(f"{indent}- {link} ({files_count} files)")
-    return projects
-
-
 def collapsed_entry(entry: str, path: str, rel_path: str, level: int) -> list[str]:
-    """Папка целиком как одна строка (N files), для services — список проектов."""
+    """Папка целиком как одна строка (N files)."""
     indent = "  " * level
     link = f"[{entry}]({urllib.parse.quote(rel_path)})"
-    if entry.lower() == "services":
-        return [f"{indent}- {link}", *collapsed_children(path, level + 1)]
     files_count = count_files(path)
     return [f"{indent}- {link} ({files_count} files)"]
+
+
+def course_entry(entry: str, path: str, rel_path: str, level: int) -> list[str]:
+    """Курсы/предметы: подпапки + файлы первого уровня (без глубокого дампа)."""
+    indent = "  " * level
+    link = f"[{entry}]({urllib.parse.quote(rel_path)})"
+    lines = [f"{indent}- {link}"]
+    child_indent = "  " * (level + 1)
+    entries = [e for e in os.listdir(path) if not is_excluded_dir(e)]
+    entries = sorted(
+        entries,
+        key=lambda x: (os.path.isdir(os.path.join(path, x)), x.lower()),
+    )
+    for child in entries:
+        child_path = os.path.join(path, child)
+        child_rel = os.path.relpath(child_path, ".").replace("\\", "/")
+        child_link = f"[{child}]({urllib.parse.quote(child_rel)})"
+        if os.path.isdir(child_path):
+            is_sub = is_submodule(child_path) or child_rel in submodules
+            sub_url = submodules.get(child_rel)
+            if is_sub:
+                if sub_url:
+                    lines.append(f"{child_indent}- {child_link} 🔗 [submodule]({sub_url})")
+                else:
+                    lines.append(f"{child_indent}- {child_link} 🔗 [submodule]")
+            elif should_collapse(child):
+                lines.extend(collapsed_entry(child, child_path, child_rel, level + 1))
+            else:
+                files_count = count_files(child_path)
+                lines.append(f"{child_indent}- {child_link} ({files_count} files)")
+        else:
+            if child in EXCLUDE_FILES:
+                continue
+            _, ext = os.path.splitext(child)
+            if ext.lower() in INCLUDE_EXTS:
+                lines.append(f"{child_indent}- {child_link}")
+    return lines
 
 
 def tree(dir_path: str, level: int = 0) -> list[str]:
@@ -149,6 +162,8 @@ def tree(dir_path: str, level: int = 0) -> list[str]:
                     lines.append(f"{indent}- {link} 🔗 [submodule]({sub_url})")
                 else:
                     lines.append(f"{indent}- {link} 🔗 [submodule]")
+            elif is_course_dir(entry):
+                lines.extend(course_entry(entry, path, rel_path, level))
             elif should_collapse(entry):
                 lines.extend(collapsed_entry(entry, path, rel_path, level))
             else:
