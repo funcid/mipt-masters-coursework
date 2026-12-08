@@ -1,3 +1,4 @@
+import json
 import os
 import urllib.parse
 import configparser
@@ -184,18 +185,61 @@ def tree(dir_path: str, level: int = 0) -> list[str]:
     return lines
 
 
+def load_grades() -> dict:
+    grades_path = os.path.join("meta", "grades.json")
+    if not os.path.exists(grades_path):
+        return {}
+    with open(grades_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def format_grades(grades: dict) -> str:
+    if not grades:
+        return ""
+    lines = [
+        f"Оценки с [ведомости]({grades.get('source', 'https://students.mipt.online/vedomosti')})"
+        f" · код **{grades.get('code', '')}** · {grades.get('group', '')}"
+        f" · обновлено {grades.get('updated', '')}.",
+        "",
+    ]
+    semesters = grades.get("semesters", {})
+    for sem in ("1", "2", "3", "4"):
+        rows = semesters.get(sem, [])
+        lines.append(f"### {sem} семестр")
+        lines.append("")
+        if not rows:
+            lines.append("_Ведомости пока не подключены._")
+            lines.append("")
+            continue
+        lines.append("| Предмет | Оценка |")
+        lines.append("|---|---|")
+        for row in rows:
+            score = f"{row['score']} из {row['max']}"
+            note = row.get("note")
+            if note:
+                score = f"{score} → {note}"
+            lines.append(f"| {row['name']} | {score} |")
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
 HEADER = """# mipt-masters-coursework
 
 Материалы магистратуры МФТИ **«Разработка IT-продукта» (ДИП)** · группа **102 221** · Царюк Артём.
 
-**Быстрые переходы:** [Нетология](https://netology.ru/profile/program/bhembd-25/schedule/all) · [ЛМС](https://lms.mipt.ru/course/view.php?id=5648) · [Ведомость](https://students.mipt.online/)
+**Быстрые переходы:** [Нетология](https://netology.ru/profile/program/bhembd-25/schedule/all) · [ЛМС](https://lms.mipt.ru/course/view.php?id=5648) · [Ведомость](https://students.mipt.online/vedomosti)
+
+{grades}
 
 ---
 
 # Структура проекта
 """
 
-lines = [HEADER.rstrip(), ""]
+grades_block = format_grades(load_grades())
+header = HEADER.format(grades=grades_block).rstrip()
+
+lines = [header, ""]
 lines.extend(tree("."))
 
 with open("README.md", "w", encoding="utf-8") as f:
