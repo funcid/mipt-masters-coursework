@@ -9,3 +9,13 @@
 
 Дедлайн: 30.11.2026 23:59  
 LMS: https://netology.ru/profile/program/bhembd-25-moii-3/lessons/702178/lesson_items/3752972
+
+## ДЗ2
+
+Файлы в [`ДЗ2/`](ДЗ2/):
+
+- `HW_02_ML_2025.ipynb` - решение (Fashion-MNIST: Perceptron / MLP / CNN на PyTorch)
+- `best_cnn.pt` - сохранённые веса лучшей модели (появляется после прогона блокнота)
+- `data/` - Fashion-MNIST (скачивается при первом запуске)
+
+Дедлайн: 07.12.2025
