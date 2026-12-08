@@ -9,6 +9,8 @@ research/optical-flow-product-methodology/
   article/
     00-outline.md … 05-methodology.md
     refs/
+  notebooks/
+    01-optical-flow-basics.ipynb
 ```
 
 ## Тезис
