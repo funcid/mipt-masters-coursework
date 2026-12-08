@@ -216,25 +216,19 @@ def _semester_cell(sem: str, rows: list) -> str:
 def format_grades(grades: dict) -> str:
     if not grades:
         return ""
-    intro = (
-        f"Оценки с [ведомости]({grades.get('source', 'https://students.mipt.online/vedomosti')})"
-        f" · код **{grades.get('code', '')}** · {grades.get('group', '')}"
-        f" · обновлено {grades.get('updated', '')}."
-    )
     semesters = grades.get("semesters", {})
     cells = [
         f"<td valign=\"top\">{_semester_cell(sem, semesters.get(sem, []))}</td>"
         for sem in ("1", "2", "3", "4")
     ]
-    table = (
+    return (
         "<table><tr>\n"
         + "\n".join(cells)
         + "\n</tr></table>"
     )
-    return f"{intro}\n\n{table}"
 
 
-HEADER = """# mipt-masters-coursework
+HEADER = """# <img src="meta/mipt-logo.png" alt="МФТИ" height="22" /> mipt-masters-coursework
 
 Материалы магистратуры МФТИ **«Разработка IT-продукта» (ДИП)** · группа **102 221** · Царюк Артём.
 

@@ -1,10 +1,8 @@
-# mipt-masters-coursework
+# <img src="meta/mipt-logo.png" alt="МФТИ" height="22" /> mipt-masters-coursework
 
 Материалы магистратуры МФТИ **«Разработка IT-продукта» (ДИП)** · группа **102 221** · Царюк Артём.
 
 **Быстрые переходы:** [Нетология](https://netology.ru/profile/program/bhembd-25/schedule/all) · [ЛМС](https://lms.mipt.ru/course/view.php?id=5648) · [Ведомость](https://students.mipt.online/vedomosti) · [ЛК](https://profile.mipt.ru/study/progress/)
-
-Оценки с [ведомости](https://students.mipt.online/vedomosti) · код **102221** · М08-503ДИП · обновлено 2026-12-08.
 
 <table><tr>
 <td valign="top"><strong>1 семестр</strong><br><table><thead><tr><th>Предмет</th><th>Оценка</th></tr></thead><tbody><tr><td>Алгоритмы и структуры данных</td><td>10 из 10</td></tr><tr><td>Введение в специальность</td><td>9 из 10</td></tr><tr><td>Математика для программирования</td><td>5 из 10</td></tr><tr><td>Методология научных исследований</td><td>5 из 10</td></tr><tr><td>Прикладная аналитика данных</td><td>зачтено</td></tr><tr><td>Проектный практикум</td><td>зачтено</td></tr><tr><td>Язык Python для разработчиков</td><td>10 из 10</td></tr></tbody></table></td>
