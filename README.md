@@ -288,3 +288,5 @@
     - [learning](research/optical-flow-product-methodology/learning)
       - [COURSE.md](research/optical-flow-product-methodology/learning/COURSE.md)
       - [YT-90min-plan.md](research/optical-flow-product-methodology/learning/YT-90min-plan.md)
+      - [notebooks](research/optical-flow-product-methodology/learning/notebooks)
+        - [01-optical-flow-basics.ipynb](research/optical-flow-product-methodology/learning/notebooks/01-optical-flow-basics.ipynb)
