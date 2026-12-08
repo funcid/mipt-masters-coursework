@@ -202,7 +202,10 @@ def _semester_cell(sem: str, rows: list) -> str:
         "<br><table><thead><tr><th>Предмет</th><th>Оценка</th></tr></thead><tbody>"
     )
     for row in rows:
-        score = f"{row['score']} из {row['max']}"
+        if row.get("max"):
+            score = f"{row['score']} из {row['max']}"
+        else:
+            score = str(row["score"])
         note = row.get("note")
         if note:
             score = f"{score} → {note}"
