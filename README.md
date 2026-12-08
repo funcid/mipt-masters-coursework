@@ -2,21 +2,7 @@
 
 Материалы магистратуры МФТИ **«Разработка IT-продукта» (ДИП)** · группа **102 221** · Царюк Артём.
 
-| Что искать | Куда идти |
-|---|---|
-| Текущий семестр, курсы, ВКРС | [`3 semester/`](3%20semester) |
-| Стартап FuncFund (НИР / защита) | [`3 semester/FuncFund_ВКРС/`](3%20semester/FuncFund_%D0%92%D0%9A%D0%A0%D0%A1) |
-| ДЗ и сервисы 1–2 семестра | [`1 semester/`](1%20semester), [`2 semester/`](2%20semester) |
-| Research (optical flow) | [`research/`](research) |
-| Пересобрать это дерево | `python meta/generate_readme.py` |
-
-```bash
-git clone --recurse-submodules https://github.com/funcid/mipt-masters-coursework.git
-# если уже клонировали без сабмодулей:
-git submodule update --init --recursive
-```
-
-Сабмодули: [financial-tracker](https://github.com/BHEMBD-25-PP-1/financial-tracker), [funcfund](https://github.com/funcid/funcfund), [dispute-mcp-processing](https://github.com/BHEMBD-25-PP-1/dispute-mcp-processing) и др. — см. `.gitmodules`.
+**Быстрые переходы:** [Нетология](https://netology.ru/profile/program/bhembd-25/schedule/all) · [ЛМС](https://lms.mipt.ru/course/view.php?id=5648) · [Ведомость](https://students.mipt.online/)
 
 ---
 
