@@ -1,53 +1,56 @@
-# Optical flow для продукта: датасеты → вопросы → юзкейсы → метрики → методика (ВАК)
+# Optical flow для продукта (ВАК)
 
-**Отдельный трек** от [`../basalt-optical-flow-nn/`](../basalt-optical-flow-nn/) (там Basalt SE2 → NN / RK3588).  
-Здесь — обзорно-методологическая статья без привязки к Basalt distillation.
+**Отдельный трек** от [`../basalt-optical-flow-nn/`](../basalt-optical-flow-nn/).  
+Обзорно-методологическая статья: датасеты → 3 вопроса → юзкейсы → метрики → методика.
 
-## Последовательность статьи (и работы)
+## Две папки (не смешивать)
 
-| Шаг | Раздел | Файл |
-|-----|--------|------|
-| 1 | **Датасеты** из статей OF, массово из предметной области | [docs/01-datasets.md](docs/01-datasets.md) |
-| 2 | **Оптический поток** + **3 вопроса** (dense / sparse / выбор) | [docs/02-optical-flow-questions.md](docs/02-optical-flow-questions.md) |
-| 3 | **Продуктовые юзкейсы** | [docs/03-product-use-cases.md](docs/03-product-use-cases.md) |
-| 4 | **Метрики качества** (кривая пиксельной ошибки) | [docs/04-quality-metrics.md](docs/04-quality-metrics.md) |
-| 5 | **Методика** выбора метода под юзкейс | [docs/05-methodology.md](docs/05-methodology.md) |
-
-Черновик цельного текста: [docs/00-article-outline.md](docs/00-article-outline.md).
-
-## Тезис
-
-Для продуктового выбора optical flow недостаточно «лучшего EPE в бенчмарке статьи»: нужны датасеты предметной области, явное разделение dense/sparse, кривая пиксельной ошибки и методика сопоставления метода с юзкейсом.
-
-## Три научных вопроса
-
-1. **Q1.** Где в приложениях нужен dense, а где sparse optical flow?
-2. **Q2.** Какие датасеты из литературы OF покрывают предметную область и где пробелы?
-3. **Q3.** Как по кривой пиксельной ошибки и ограничениям продукта выбрать семейство методов?
-
-## Структура каталога
+| Папка | Что внутри |
+|-------|------------|
+| [`article/`](article/) | **Исследование и статья** — outline, датасеты, вопросы, юзкейсы, метрики, методика, refs |
+| [`learning/`](learning/) | **Личное развитие** — мини-курс, YT-план по 90 мин, заметки обучения |
 
 ```text
 research/optical-flow-product-methodology/
-  README.md
-  docs/
-    00-article-outline.md
-    01-datasets.md
-    02-optical-flow-questions.md
-    03-product-use-cases.md
-    04-quality-metrics.md
-    05-methodology.md
-  refs/                 # библиография / выписки из статей (по мере наполнения)
+  README.md                 ← этот файл (навигация)
+  article/                  ← исследование / ВАК
+    00-outline.md … 05-methodology.md
+    refs/
+  learning/                 ← развитие по теме
+    COURSE.md
+    YT-90min-plan.md
 ```
 
-## Этапы
+## Тезис
+
+Для продуктового выбора optical flow недостаточно «лучшего EPE в бенчмарке»: нужны датасеты предметной области, dense/sparse, кривая пиксельной ошибки и методика под юзкейс.
+
+## Три научных вопроса
+
+1. **Q1.** Где нужен dense, а где sparse optical flow?  
+2. **Q2.** Какие датасеты из литературы покрывают домен и где пробелы?  
+3. **Q3.** Как по \(C(\tau)\) и ограничениям продукта выбрать семейство методов?
+
+## Последовательность статьи
+
+| Шаг | Раздел | Файл |
+|-----|--------|------|
+| 1 | Датасеты | [article/01-datasets.md](article/01-datasets.md) |
+| 2 | OF + 3 вопроса | [article/02-optical-flow-questions.md](article/02-optical-flow-questions.md) |
+| 3 | Юзкейсы | [article/03-product-use-cases.md](article/03-product-use-cases.md) |
+| 4 | Метрики | [article/04-quality-metrics.md](article/04-quality-metrics.md) |
+| 5 | Методика | [article/05-methodology.md](article/05-methodology.md) |
+
+Outline: [article/00-outline.md](article/00-outline.md).
+
+## Этапы исследования
 
 | Этап | Что сделать | Статус |
 |------|-------------|--------|
 | A1 | Каркас + outline + 3 вопроса | **сейчас** |
 | A2 | Таблица датасетов из литературы OF | |
-| A3 | Карта продуктовых юзкейсов (dense/sparse) | |
-| A4 | Метрики: кривая \(C(\tau)\), что писать в статье | |
-| A5 | Методика выбора + черновик статьи | |
+| A3 | Карта продуктовых юзкейсов | |
+| A4 | Метрики: кривая \(C(\tau)\) | |
+| A5 | Методика + черновик статьи | |
 
-Песочница 3D-объектов «из реальности» — **не** в scope по умолчанию (см. outline → ограничения / future work).
+Песочница 3D «из реальности» — не в scope (см. outline).
