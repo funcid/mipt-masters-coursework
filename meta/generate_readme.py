@@ -23,7 +23,7 @@ COLLAPSE_DIRS = {
     "custdev",
 }
 EXCLUDE_FILES = {"README.md"}
-INCLUDE_EXTS = {".md", ".ipynb", ".java", ".kt", ".py", ".pptx"}
+INCLUDE_EXTS = {".md", ".ipynb", ".java", ".kt", ".py", ".pptx", ".docx"}
 
 
 def load_submodules() -> dict[str, str]:
