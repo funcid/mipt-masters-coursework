@@ -2,7 +2,7 @@
 
 Материалы магистратуры МФТИ **«Разработка IT-продукта» (ДИП)** · группа **102 221** · Царюк Артём.
 
-**Быстрые переходы:** [Нетология](https://netology.ru/profile/program/bhembd-25/schedule/all) · [ЛМС](https://lms.mipt.ru/course/view.php?id=5648) · [Ведомость](https://students.mipt.online/vedomosti)
+**Быстрые переходы:** [Нетология](https://netology.ru/profile/program/bhembd-25/schedule/all) · [ЛМС](https://lms.mipt.ru/course/view.php?id=5648) · [Ведомость](https://students.mipt.online/vedomosti) · [ЛК](https://profile.mipt.ru/study/progress/)
 
 Оценки с [ведомости](https://students.mipt.online/vedomosti) · код **102221** · М08-503ДИП · обновлено 2026-12-08.
 
