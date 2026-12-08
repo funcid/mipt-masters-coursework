@@ -93,7 +93,3 @@
       - [03-product-use-cases.md](research/optical-flow-product-methodology/article/03-product-use-cases.md)
       - [04-quality-metrics.md](research/optical-flow-product-methodology/article/04-quality-metrics.md)
       - [05-methodology.md](research/optical-flow-product-methodology/article/05-methodology.md)
-    - [learning](research/optical-flow-product-methodology/learning)
-      - [COURSE.md](research/optical-flow-product-methodology/learning/COURSE.md)
-      - [YT-90min-plan.md](research/optical-flow-product-methodology/learning/YT-90min-plan.md)
-      - [notebooks](research/optical-flow-product-methodology/learning/notebooks) (1 files)

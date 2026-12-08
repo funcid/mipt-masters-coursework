@@ -3,22 +3,12 @@
 **Отдельный трек** от [`../basalt-optical-flow-nn/`](../basalt-optical-flow-nn/).  
 Обзорно-методологическая статья: датасеты → 3 вопроса → юзкейсы → метрики → методика.
 
-## Две папки (не смешивать)
-
-| Папка | Что внутри |
-|-------|------------|
-| [`article/`](article/) | **Исследование и статья** — outline, датасеты, вопросы, юзкейсы, метрики, методика, refs |
-| [`learning/`](learning/) | **Личное развитие** — мини-курс, YT-план по 90 мин, заметки обучения |
-
 ```text
 research/optical-flow-product-methodology/
-  README.md                 ← этот файл (навигация)
-  article/                  ← исследование / ВАК
+  README.md
+  article/
     00-outline.md … 05-methodology.md
     refs/
-  learning/                 ← развитие по теме
-    COURSE.md
-    YT-90min-plan.md
 ```
 
 ## Тезис
