@@ -193,34 +193,45 @@ def load_grades() -> dict:
         return json.load(f)
 
 
+def _semester_cell(sem: str, rows: list) -> str:
+    parts = [f"<strong>{sem} семестр</strong>"]
+    if not rows:
+        parts.append("<br><em>нет данных</em>")
+        return "".join(parts)
+    parts.append(
+        "<br><table><thead><tr><th>Предмет</th><th>Оценка</th></tr></thead><tbody>"
+    )
+    for row in rows:
+        score = f"{row['score']} из {row['max']}"
+        note = row.get("note")
+        if note:
+            score = f"{score} → {note}"
+        parts.append(
+            f"<tr><td>{row['name']}</td><td>{score}</td></tr>"
+        )
+    parts.append("</tbody></table>")
+    return "".join(parts)
+
+
 def format_grades(grades: dict) -> str:
     if not grades:
         return ""
-    lines = [
+    intro = (
         f"Оценки с [ведомости]({grades.get('source', 'https://students.mipt.online/vedomosti')})"
         f" · код **{grades.get('code', '')}** · {grades.get('group', '')}"
-        f" · обновлено {grades.get('updated', '')}.",
-        "",
-    ]
+        f" · обновлено {grades.get('updated', '')}."
+    )
     semesters = grades.get("semesters", {})
-    for sem in ("1", "2", "3", "4"):
-        rows = semesters.get(sem, [])
-        lines.append(f"### {sem} семестр")
-        lines.append("")
-        if not rows:
-            lines.append("_Ведомости пока не подключены._")
-            lines.append("")
-            continue
-        lines.append("| Предмет | Оценка |")
-        lines.append("|---|---|")
-        for row in rows:
-            score = f"{row['score']} из {row['max']}"
-            note = row.get("note")
-            if note:
-                score = f"{score} → {note}"
-            lines.append(f"| {row['name']} | {score} |")
-        lines.append("")
-    return "\n".join(lines).rstrip()
+    cells = [
+        f"<td valign=\"top\">{_semester_cell(sem, semesters.get(sem, []))}</td>"
+        for sem in ("1", "2", "3", "4")
+    ]
+    table = (
+        "<table><tr>\n"
+        + "\n".join(cells)
+        + "\n</tr></table>"
+    )
+    return f"{intro}\n\n{table}"
 
 
 HEADER = """# mipt-masters-coursework
