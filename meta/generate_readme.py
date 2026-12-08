@@ -206,9 +206,6 @@ def _semester_cell(sem: str, rows: list) -> str:
             score = f"{row['score']} из {row['max']}"
         else:
             score = str(row["score"])
-        note = row.get("note")
-        if note:
-            score = f"{score} → {note}"
         parts.append(
             f"<tr><td>{row['name']}</td><td>{score}</td></tr>"
         )
