@@ -1,0 +1,12 @@
+data/
+third_party/
+weights/
+results/raw/
+paper/*.aux
+paper/*.log
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.toc
+paper/*.xdv
+paper/article_pdf.tex
