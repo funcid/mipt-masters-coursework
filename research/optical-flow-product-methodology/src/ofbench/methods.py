@@ -51,10 +51,12 @@ class Method:
 class Farneback(Method):
     name = "Farneback"
 
+    def __init__(self, **overrides):
+        self.params = dict(pyr_scale=0.5, levels=5, winsize=15, iterations=3, poly_n=5, poly_sigma=1.2, flags=0)
+        self.params.update(overrides)
+
     def flow(self, img1, img2):
-        return cv2.calcOpticalFlowFarneback(
-            gray(img1), gray(img2), None, pyr_scale=0.5, levels=5, winsize=15, iterations=3, poly_n=5, poly_sigma=1.2, flags=0
-        )
+        return cv2.calcOpticalFlowFarneback(gray(img1), gray(img2), None, **self.params)
 
 
 class DIS(Method):
@@ -64,9 +66,13 @@ class DIS(Method):
         "medium": cv2.DISOPTICAL_FLOW_PRESET_MEDIUM,
     }
 
-    def __init__(self, preset):
+    def __init__(self, preset, finest_scale=None, gradient_iters=None):
         self.name = f"DIS-{preset}"
         self.dis = cv2.DISOpticalFlow_create(self.PRESETS[preset])
+        if finest_scale is not None:
+            self.dis.setFinestScale(finest_scale)
+        if gradient_iters is not None:
+            self.dis.setGradientDescentIterations(gradient_iters)
 
     def flow(self, img1, img2):
         return self.dis.calc(gray(img1), gray(img2), None)
@@ -76,6 +82,9 @@ class PyrLK(Method):
     name = "PyrLK"
     kind = "sparse"
     params = dict(winSize=(21, 21), maxLevel=3, criteria=(cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 0.01))
+
+    def __init__(self, opencv_defaults=False, **overrides):
+        self.params = {**({} if opencv_defaults else type(self).params), **overrides}
 
     def track(self, img1, img2, pts):
         if len(pts) == 0:
@@ -118,9 +127,10 @@ class TorchMethod(Method):
 
 
 class TorchvisionRAFT(TorchMethod):
-    def __init__(self, size):
+    def __init__(self, size, iters=12):
         super().__init__()
         self.name = f"RAFT-{size}"
+        self.iters = iters
         if size == "large":
             self.model = raft_large(weights=Raft_Large_Weights.C_T_V2)
         else:
@@ -128,19 +138,19 @@ class TorchvisionRAFT(TorchMethod):
         self.model.eval().to(self.device)
 
     def forward(self, t1, t2):
-        return self.model(t1 / 127.5 - 1.0, t2 / 127.5 - 1.0, num_flow_updates=12)[-1]
+        return self.model(t1 / 127.5 - 1.0, t2 / 127.5 - 1.0, num_flow_updates=self.iters)[-1]
 
 
 class SEARAFT(TorchMethod):
     URLS = {"S": "MemorySlices/Tartan-C-T432x960-S", "M": "MemorySlices/Tartan-C-T432x960-M"}
 
-    def __init__(self, size):
+    def __init__(self, size, iters=None):
         super().__init__()
         self.name = f"SEA-RAFT-{size}"
         cfg = json.loads((THIRD_PARTY / "SEA-RAFT" / "config" / "eval" / f"sintel-{size}.json").read_text())
         args = Namespace(**cfg)
         self.model = SeaRAFT.from_pretrained(self.URLS[size], args=args)
-        self.iters = args.iters
+        self.iters = args.iters if iters is None else iters
         self.model.eval().to(self.device)
 
     def forward(self, t1, t2):
@@ -151,8 +161,10 @@ class NeuFlowV2(TorchMethod):
     name = "NeuFlow-V2"
     multiple = 16
 
-    def __init__(self, weights="neuflow_things.pth"):
+    def __init__(self, weights="neuflow_things.pth", iters_s16=1, iters_s8=8):
         super().__init__()
+        self.iters_s16 = iters_s16
+        self.iters_s8 = iters_s8
         self.model = NeuFlow()
         ckpt = torch.load(THIRD_PARTY / "NeuFlow_v2" / weights, map_location="cpu")
         self.model.load_state_dict(ckpt["model"], strict=True)
@@ -185,7 +197,7 @@ class NeuFlowV2(TorchMethod):
         if shape != self._shape:
             self.model.init_bhwd(1, shape[0], shape[1], self.device, amp=self.half)
             self._shape = shape
-        out = self.model(t1, t2)[-1]
+        out = self.model(t1, t2, iters_s16=self.iters_s16, iters_s8=self.iters_s8)[-1]
         return out[0, :, :h, :w].float().permute(1, 2, 0).cpu().numpy()
 
 

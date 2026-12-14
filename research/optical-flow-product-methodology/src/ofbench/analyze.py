@@ -118,6 +118,9 @@ def summarize():
             n_valid = hist[:, 0].sum()
             row["Fl_all"] = float(d[f"{m}/fl"].sum() / n_valid)
             for k, s in enumerate(metrics.STRATA[1:], start=1):
+                if ds == "tartanair" and s in ("noc", "occ"):
+                    row[f"epe_{s}"] = row[f"C1_{s}"] = row[f"C3_{s}"] = np.nan
+                    continue
                 h = hist[:, k].sum(0)
                 row[f"epe_{s}"] = metrics.mean_epe(h, sums[:, k].sum())
                 row[f"C1_{s}"], row[f"C3_{s}"] = metrics.curve_from_hist(h, [1.0, 3.0])

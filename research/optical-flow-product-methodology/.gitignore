@@ -10,3 +10,5 @@ paper/*.out
 paper/*.toc
 paper/*.xdv
 paper/article_pdf.tex
+paper/article_local.pdf
+figures/datasets_examples_local.*

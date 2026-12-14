@@ -42,7 +42,7 @@ def stratum_masks(gt, valid, occ):
         masks["noc"] = valid & ~occ
         masks["occ"] = valid & occ
     else:
-        masks["noc"] = valid
+        masks["noc"] = np.zeros_like(valid)
         masks["occ"] = np.zeros_like(valid)
     return masks
 

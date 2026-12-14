@@ -1,0 +1,95 @@
+{
+  "Farneback": {
+    "candidate": 3,
+    "params": {
+      "winsize": 31,
+      "levels": 6
+    },
+    "auc10": 0.5001549932029097
+  },
+  "DIS-ultrafast": {
+    "candidate": 3,
+    "params": {
+      "finest_scale": 1,
+      "gradient_iters": 24
+    },
+    "auc10": 0.69653493929926
+  },
+  "DIS-fast": {
+    "candidate": 3,
+    "params": {
+      "finest_scale": 1,
+      "gradient_iters": 32
+    },
+    "auc10": 0.7082492981138802
+  },
+  "DIS-medium": {
+    "candidate": 3,
+    "params": {
+      "finest_scale": 0,
+      "gradient_iters": 50
+    },
+    "auc10": 0.7295745161385242
+  },
+  "RAFT-small": {
+    "candidate": 2,
+    "params": {
+      "iters": 24
+    },
+    "auc10": 0.7842734491144381
+  },
+  "RAFT-large": {
+    "candidate": 2,
+    "params": {
+      "iters": 24
+    },
+    "auc10": 0.8366902480716639
+  },
+  "SEA-RAFT-S": {
+    "candidate": 2,
+    "params": {
+      "iters": 8
+    },
+    "auc10": 0.845380054479179
+  },
+  "SEA-RAFT-M": {
+    "candidate": 2,
+    "params": {
+      "iters": 8
+    },
+    "auc10": 0.8513550716308191
+  },
+  "NeuFlow-V2": {
+    "candidate": 2,
+    "params": {
+      "iters_s16": 1,
+      "iters_s8": 12
+    },
+    "auc10": 0.8308602679820131
+  },
+  "PyrLK-default": {
+    "candidate": 0,
+    "params": {},
+    "auc10": 0.7855697572355095
+  },
+  "PyrLK-tuned": {
+    "candidate": 0,
+    "params": {
+      "winSize": [
+        21,
+        21
+      ],
+      "maxLevel": 3
+    },
+    "auc10": 0.7855697572355095
+  },
+  "Basalt-SE2": {
+    "candidate": 4,
+    "params": {
+      "levels": 3,
+      "max_iters": 10,
+      "max_recovered_dist2": 1.0
+    },
+    "auc10": 0.5805061992047295
+  }
+}
