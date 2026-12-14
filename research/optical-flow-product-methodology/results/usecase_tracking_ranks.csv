@@ -8,6 +8,6 @@ sintel_clean,neural,5,0.9999999999999999
 sintel_final,all,10,0.9636363636363635
 sintel_final,classical,5,0.7
 sintel_final,neural,5,0.9999999999999999
-tartanair,all,10,0.9393939393939393
-tartanair,classical,5,0.6
+tartanair,all,10,0.9757575757575757
+tartanair,classical,5,0.8999999999999998
 tartanair,neural,5,0.8999999999999998

@@ -6,18 +6,21 @@ article.bbl, the escapes are folded back into UTF-8, and pass 2 builds the PDF
 from the fixed file (article.tex inputs it when \\USEBBL is defined).
 """
 
+import argparse
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 TECTONIC = shutil.which("tectonic") or str(Path(os.environ["USERPROFILE"]) / "tools" / "tectonic" / "tectonic.exe")
 
 
-def run(tex):
-    subprocess.run([TECTONIC, "--keep-intermediates", "--keep-logs", tex], cwd=HERE, check=True)
+def run(tex, output_dir=HERE):
+    subprocess.run([TECTONIC, "--keep-intermediates", "--keep-logs", "--outdir", str(output_dir), tex],
+                   cwd=HERE, check=True)
 
 
 def fix_bbl(src, dst):
@@ -27,12 +30,23 @@ def fix_bbl(src, dst):
 
 
 def main():
-    run("article.tex")
-    fix_bbl(HERE / "article.bbl", HERE / "refs_fixed.bbl")
-    (HERE / "article_pdf.tex").write_text("\\def\\USEBBL{}\\input{article}\n", encoding="utf-8")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--local-frames", action="store_true", help="build article_local.pdf with local MPI Sintel frames")
+    parser.add_argument("--output", type=Path, help="override the path to the final PDF")
+    args = parser.parse_args()
+    # Do not let the intermediate BibTeX pass overwrite the finished PDF.
+    with TemporaryDirectory() as output_dir:
+        run("article.tex", output_dir)
+        fix_bbl(Path(output_dir) / "article.bbl", HERE / "refs_fixed.bbl")
+    flag = "\\def\\LocalFrames{}" if args.local_frames else ""
+    (HERE / "article_pdf.tex").write_text(f"\\def\\USEBBL{{}}{flag}\\input{{article}}\n", encoding="utf-8")
     run("article_pdf.tex")
-    shutil.move(HERE / "article_pdf.pdf", HERE / "article.pdf")
-    print("built", HERE / "article.pdf")
+    output = args.output or HERE / ("article_local.pdf" if args.local_frames else "article.pdf")
+    try:
+        (HERE / "article_pdf.pdf").replace(output)
+    except PermissionError as exc:
+        raise SystemExit(f"Cannot replace {output} ({exc}); close its viewer or use --output.") from exc
+    print("built", output)
 
 
 if __name__ == "__main__":

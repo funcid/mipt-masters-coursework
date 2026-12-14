@@ -19,3 +19,11 @@ LMS: https://netology.ru/profile/program/bhembd-25-moii-3/lessons/702178/lesson_
 - `data/` - Fashion-MNIST (скачивается при первом запуске)
 
 Дедлайн: 07.12.2025
+
+## ДЗ3
+
+Файлы в [`ДЗ3/`](ДЗ3/):
+
+- `HW_03_ML_2025.ipynb` — поиск похожих текстов (TF-IDF / Word2Vec / BERT) на 20 Newsgroups
+
+Дедлайн: 14.12.2025

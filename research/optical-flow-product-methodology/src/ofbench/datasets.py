@@ -45,28 +45,43 @@ def read_kitti_flow(path):
     return flow, raw[:, :, 2] > 0
 
 
-def sintel(split_pass="clean", root=ROOT / "sintel"):
-    base = root / "training"
-    for scene in sorted((base / "flow").iterdir()):
-        flows = sorted(scene.glob("*.flo"))
-        for flo in flows:
-            idx = int(flo.stem.split("_")[1])
-            f1 = base / split_pass / scene.name / f"frame_{idx:04d}.png"
-            f2 = base / split_pass / scene.name / f"frame_{idx + 1:04d}.png"
-            occ_path = base / "occlusions" / scene.name / f"frame_{idx:04d}.png"
-            inv_path = base / "invalid" / scene.name / f"frame_{idx:04d}.png"
-            flow = read_flo(flo)
-            valid = np.ones(flow.shape[:2], bool)
-            if inv_path.exists():
-                valid &= cv2.imread(str(inv_path), cv2.IMREAD_GRAYSCALE) == 0
-            occ = cv2.imread(str(occ_path), cv2.IMREAD_GRAYSCALE) > 0 if occ_path.exists() else None
-            yield Sample(f"{scene.name}/{idx:04d}", read_rgb(f1), read_rgb(f2), flow, valid, occ)
+def sintel_index(root=ROOT / "sintel"):
+    flow_dir = root / "training" / "flow"
+    if not flow_dir.is_dir():
+        raise FileNotFoundError(flow_dir)
+    for path in sorted(flow_dir.glob("*/*.flo")):
+        yield f"{path.parent.name}/{int(path.stem.split('_')[1]):04d}", path
 
 
-def kitti(root=ROOT / "kitti15"):
+def sintel(split_pass="clean", root=ROOT / "sintel", *, select=None):
     base = root / "training"
-    for occ_png in sorted((base / "flow_occ").glob("*_10.png")):
-        stem = occ_png.stem[:-3]
+    for name, flo in sintel_index(root):
+        if select is not None and name not in select:
+            continue
+        scene, frame = name.split("/")
+        idx = int(frame)
+        f1 = base / split_pass / scene / f"frame_{idx:04d}.png"
+        f2 = base / split_pass / scene / f"frame_{idx + 1:04d}.png"
+        occ_path = base / "occlusions" / scene / f"frame_{idx:04d}.png"
+        inv_path = base / "invalid" / scene / f"frame_{idx:04d}.png"
+        flow = read_flo(flo)
+        valid = np.ones(flow.shape[:2], bool)
+        if inv_path.exists():
+            valid &= cv2.imread(str(inv_path), cv2.IMREAD_GRAYSCALE) == 0
+        occ = cv2.imread(str(occ_path), cv2.IMREAD_GRAYSCALE) > 0 if occ_path.exists() else None
+        yield Sample(name, read_rgb(f1), read_rgb(f2), flow, valid, occ)
+
+
+def kitti_index(root=ROOT / "kitti15"):
+    for path in sorted((root / "training" / "flow_occ").glob("*_10.png")):
+        yield path.stem[:-3], path
+
+
+def kitti(root=ROOT / "kitti15", *, select=None):
+    base = root / "training"
+    for stem, occ_png in kitti_index(root):
+        if select is not None and stem not in select:
+            continue
         flow, valid = read_kitti_flow(occ_png)
         _, valid_noc = read_kitti_flow(base / "flow_noc" / occ_png.name)
         occ = valid & ~valid_noc
@@ -80,35 +95,46 @@ def kitti(root=ROOT / "kitti15"):
         )
 
 
-def tartanair(root=ROOT / "tartanair"):
+def tartanair_index(root=ROOT / "tartanair"):
     for flow_path in sorted(root.glob("*/*/*/flow/*_flow.npy")):
+        yield "/".join((*flow_path.parts[-5:-2], flow_path.stem.split("_")[0])), flow_path
+
+
+def tartanair(root=ROOT / "tartanair", *, select=None):
+    for name, flow_path in tartanair_index(root):
+        if select is not None and name not in select:
+            continue
         traj_dir = flow_path.parents[1]
         a, b = flow_path.stem.split("_")[:2]
         flow = np.load(flow_path).astype(np.float32)
         mask_path = flow_path.with_name(f"{a}_{b}_mask.npy")
-        occ = None
         valid = np.isfinite(flow).all(-1) & (np.abs(flow) < 1e3).all(-1)
-        if mask_path.exists():
-            mask = np.load(mask_path)
-            # 0 = visible in both frames, 1 = leaves the field of view, 10/100 = two occlusion types
-            valid &= mask != 1
-            occ = mask >= 10
-        env, level, traj = traj_dir.parts[-3:]
+        mask = np.load(mask_path)
+        # V1 masks combine several invalidity reasons; use the publisher's
+        # convention (0 = valid), not a guessed separation by mask code.
+        valid &= mask == 0
         yield Sample(
-            f"{env}/{level}/{traj}/{a}",
+            name,
             read_rgb(traj_dir / "image_left" / f"{a}_left.png"),
             read_rgb(traj_dir / "image_left" / f"{b}_left.png"),
             flow,
             valid,
-            occ,
+            None,
         )
 
 
 GT_DATASETS = {
-    "sintel_clean": lambda: sintel("clean"),
-    "sintel_final": lambda: sintel("final"),
+    "sintel_clean": lambda **kw: sintel("clean", **kw),
+    "sintel_final": lambda **kw: sintel("final", **kw),
     "kitti15": kitti,
     "tartanair": tartanair,
+}
+
+GT_INDEXES = {
+    "sintel_clean": sintel_index,
+    "sintel_final": sintel_index,
+    "kitti15": kitti_index,
+    "tartanair": tartanair_index,
 }
 
 
