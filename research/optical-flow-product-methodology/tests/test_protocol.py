@@ -4,7 +4,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 
-from ofbench import analyze, metrics, usecases
+from ofbench import analyze, evidence, latency, metrics, usecases
 
 
 class DenseFlow:
@@ -45,6 +45,26 @@ class ProtocolTests(unittest.TestCase):
     def test_paired_bootstrap_resamples_whole_scenes(self):
         self.assertEqual(metrics.fraction_interval([2, -2, 1, -1], [4] * 4, ["a", "a", "b", "b"]), (0, 0))
 
+    def test_cap_sensitivity_counts_failures_and_uses_common_points(self):
+        data = {"pair": ["a/1", "a/2", "b/1"]}
+        for name, values in (("a", [0.1, np.inf]), ("b", [1.1, 1.1])):
+            data[name + "/sparse_hist"] = np.tile(metrics.histogram(np.asarray(values)), (3, 1))
+        rows = {r["metric"]: r for r in evidence.paired_results(data, "a", "b", sparse=True)}
+        self.assertEqual(rows["C1_pp"]["positive_groups"], 2)
+        self.assertEqual(rows["C1_pp"]["estimate"], 50)
+        self.assertLess(rows["EPE1"]["hi"], 0)
+        self.assertGreater(rows["EPE10"]["lo"], 0)
+        data["b/sparse_hist"][0, 0] += 1
+        with self.assertRaises(ValueError):
+            evidence.paired_results(data, "a", "b", sparse=True)
+
+    def test_latency_summary_keeps_tracking_separate_from_single_call(self):
+        trials = pd.DataFrame([dict(mode=mode, resolution="640x480", method="DIS-fast", config="cpu-4t", ms=t)
+                               for mode, t in (("dense", 4), ("sparse", 10)) for _ in range(3)])
+        summary = latency.budget_summary(trials).set_index("mode")
+        self.assertEqual(summary.loc["dense", "hi"], 4)
+        self.assertEqual(summary.loc["sparse", "lo"], 10)
+
     def test_auroc_gives_half_credit_for_ties(self):
         score = np.zeros(4)
         np.testing.assert_equal(analyze._auroc(score, np.array([False, True, False, True])), 0.5)
@@ -80,14 +100,14 @@ class ProtocolTests(unittest.TestCase):
             dict(resolution="640x480", config="cpu-4t", method="DIS-fast", median_ms=5, p95_ms=6),
             dict(resolution="640x480", config="cpu-4t", method="DIS-medium", median_ms=8, p95_ms=12),
         ])
-        with patch.object(analyze, "load_latency", side_effect=lambda tracking=False: lat if tracking else None), \
-                patch.object(analyze, "SCENARIOS", [("Фронтенд VIO", "sparse", 1.0, 10, "cpu")]), \
-                patch.object(pd.DataFrame, "to_csv"):
+        with patch.object(analyze, "budget_latency", side_effect=lambda tracking=False: lat if tracking else None), \
+                patch.object(analyze, "SCENARIOS", [("Фронтенд VIO", "sparse", 1.0, 10, "cpu")]):
             result = analyze.selection(metrics_df, None).iloc[0]
 
         self.assertEqual(result.n_candidates, 2)
         self.assertEqual(result.choice_C, "DIS-fast")
         self.assertEqual(result.choice_EPE, "PyrLK")
+        self.assertEqual(result.choice_fastest, "PyrLK")
 
 
 if __name__ == "__main__":

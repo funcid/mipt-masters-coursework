@@ -12,14 +12,16 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from scipy.stats import rankdata  # noqa: E402
 
-from ofbench import metrics  # noqa: E402
+from ofbench import evidence, metrics  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "results" / "raw"
 RES = ROOT / "results"
 FIG = ROOT / "figures"
 
+# Single report roster: every GT figure/table uses these unless a metric is N/A.
 GT_SETS = ["sintel_clean", "sintel_final", "kitti15", "tartanair"]
+REPORT_DATASETS = list(GT_SETS)
 REAL_SETS = [
     "euroc__MH_01_easy",
     "euroc__MH_04_difficult",
@@ -40,6 +42,7 @@ TITLES = {
     "uzhfpv__indoor_forward_7": "UZH-FPV in_7",
     "uzhfpv__outdoor_forward_1": "UZH-FPV out_1",
 }
+# Full-bench names. Held-out sparse trackers (PyrLK-default, Basalt-SE2) share styles below.
 METHODS = [
     "Farneback",
     "DIS-ultrafast",
@@ -53,21 +56,28 @@ METHODS = [
     "NeuFlow-V2",
 ]
 DENSE = [m for m in METHODS if m != "PyrLK"]
+SPARSE_TRACKERS = ["PyrLK", "PyrLK-default", "Basalt-SE2"]
 NEURAL = {"RAFT-small", "RAFT-large", "SEA-RAFT-S", "SEA-RAFT-M", "NeuFlow-V2"}
+CLASSICAL = set(METHODS) - NEURAL | {"PyrLK-default", "PyrLK-tuned", "Basalt-SE2"}
+# Classical: grayscale + open markers + dashed/dotted. Neural: saturated + solid + filled.
 STYLE = {
-    "Farneback": dict(color="#555555", ls=":", marker="o"),
-    "DIS-ultrafast": dict(color="#9e9e9e", ls="--", marker="v"),
-    "DIS-fast": dict(color="#757575", ls="--", marker="^"),
-    "DIS-medium": dict(color="#424242", ls="--", marker="s"),
-    "PyrLK": dict(color="#000000", ls="-.", marker="x"),
-    "RAFT-small": dict(color="#1f77b4", ls="-", marker="D"),
-    "RAFT-large": dict(color="#0b3d91", ls="-", marker="P"),
-    "SEA-RAFT-S": dict(color="#d62728", ls="-", marker="*"),
-    "SEA-RAFT-M": dict(color="#8b0000", ls="-", marker="X"),
-    "NeuFlow-V2": dict(color="#2ca02c", ls="-", marker="h"),
+    "Farneback": dict(color="#4a4a4a", ls=":", marker="o", fillstyle="none"),
+    "DIS-ultrafast": dict(color="#7a7a7a", ls="--", marker="v", fillstyle="none"),
+    "DIS-fast": dict(color="#5a5a5a", ls="--", marker="^", fillstyle="none"),
+    "DIS-medium": dict(color="#2f2f2f", ls="--", marker="s", fillstyle="none"),
+    "PyrLK": dict(color="#000000", ls="-.", marker="x", fillstyle="none"),
+    "PyrLK-default": dict(color="#000000", ls="-.", marker="x", fillstyle="none"),
+    "PyrLK-tuned": dict(color="#5c4033", ls=":", marker="v", fillstyle="none"),
+    "Basalt-SE2": dict(color="#6b4f2a", ls="-.", marker="s", fillstyle="none"),
+    "RAFT-small": dict(color="#1f77b4", ls="-", marker="D", fillstyle="full"),
+    "RAFT-large": dict(color="#0b3d91", ls="-", marker="P", fillstyle="full"),
+    "SEA-RAFT-S": dict(color="#d62728", ls="-", marker="*", fillstyle="full"),
+    "SEA-RAFT-M": dict(color="#8b0000", ls="-", marker="X", fillstyle="full"),
+    "NeuFlow-V2": dict(color="#2ca02c", ls="-", marker="h", fillstyle="full"),
 }
-PLOT_TAUS = np.round(np.concatenate([np.arange(0.1, 1.0, 0.05), np.arange(1.0, 20.01, 0.25)]), 3)
-MARK_TAUS = [0.5, 1, 2, 3, 5, 10, 20]
+PLOT_TAUS = np.round(np.concatenate([np.arange(0.05, 1.0, 0.05), np.arange(1.0, 20.01, 0.25)]), 3)
+MARK_TAUS = [0.05, 0.1, 0.5, 1, 2, 3, 5, 10, 20]
+TAU_TICKS = [0.05, 0.1, 0.5, 1, 3, 10, 20]
 
 plt.rcParams.update({"font.size": 9, "axes.grid": True, "grid.alpha": 0.3, "figure.dpi": 150, "savefig.bbox": "tight"})
 
@@ -82,12 +92,20 @@ def load(name):
 
 def style(m, every=None):
     s = dict(STYLE[m])
-    s.update(lw=1.3, ms=4, markevery=every)
+    s.update(lw=1.45 if m in NEURAL else 1.25, ms=4.5 if m in NEURAL else 4, markevery=every)
     return s
 
 
 def curve_marks(taus):
     return [int(np.argmin(np.abs(taus - t))) for t in MARK_TAUS if t <= taus.max()]
+
+
+def apply_tau_axis(ax, lo=0.05, hi=20):
+    ax.set_xscale("log")
+    ax.set_xlim(lo, hi)
+    ticks = [t for t in TAU_TICKS if lo <= t <= hi]
+    ax.set_xticks(ticks)
+    ax.set_xticklabels(["0.05" if t == 0.05 else ("0.1" if t == 0.1 else f"{t:g}") for t in ticks])
 
 
 # ---------------- summary table ----------------
@@ -170,57 +188,69 @@ def scene_intervals():
                              estimate=won.sum() / counts.sum(), lo=lo, hi=hi))
     pd.DataFrame(rows).to_csv(RES / "scene_intervals.csv", index=False)
 
+    dense, sparse = load("sintel_final"), load("tartanair")
+    if dense is not None and sparse is not None:
+        rows = evidence.paired_results(dense, "SEA-RAFT-M", "NeuFlow-V2")
+        rows += evidence.paired_results(sparse, "PyrLK", "DIS-ultrafast", sparse=True)
+        pd.DataFrame(rows).to_csv(RES / "paired_comparisons.csv", index=False)
+        evidence.paired_figure(plt, dense, sparse, FIG)
+
 
 # ---------------- figures ----------------
 
 
-def fig_curves(datasets_, name, sparse=False):
-    avail = [ds for ds in datasets_ if load(ds) is not None]
+def fig_curves(datasets_=None, name="curves", sparse=False):
+    avail = [ds for ds in (datasets_ or REPORT_DATASETS) if load(ds) is not None]
     if not avail:
         return
-    fig, axes = plt.subplots(1, len(avail), figsize=(3.3 * len(avail), 3.0), squeeze=False)
+    fig, axes = plt.subplots(1, len(avail), figsize=(2.65 * len(avail), 3.05), squeeze=False)
     marks = curve_marks(PLOT_TAUS)
+    methods = METHODS if sparse else DENSE
     for ax, ds in zip(axes[0], avail):
         d = load(ds)
-        for m in METHODS:
+        for m in methods:
             key = f"{m}/sparse_hist" if sparse else f"{m}/hist"
             if key not in d:
                 continue
             h = d[key].sum(0) if sparse else d[key][:, 0].sum(0)
-            ax.plot(PLOT_TAUS, metrics.curve_from_hist(h, PLOT_TAUS), label=m, **style(m, marks))
-        ax.set_xscale("log")
-        ax.set_xlim(0.1, 20)
+            label = "PyrLK-default" if m == "PyrLK" else m
+            ax.plot(PLOT_TAUS, metrics.curve_from_hist(h, PLOT_TAUS), label=label, **style(m, marks))
+        apply_tau_axis(ax)
         ax.set_ylim(0, 1)
-        ax.set_xticks([0.1, 0.5, 1, 3, 10, 20])
-        ax.set_xticklabels(["0.1", "0.5", "1", "3", "10", "20"])
         ax.set_xlabel(r"$\tau$, пикс.")
         ax.set_title(TITLES[ds])
     axes[0, 0].set_ylabel(r"$C(\tau)$" if not sparse else r"$C_{\mathrm{pts}}(\tau)$")
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=5, bbox_to_anchor=(0.5, 0.0), frameon=False)
+    fig.legend(handles, labels, loc="upper center", ncol=min(6, len(labels)), bbox_to_anchor=(0.5, 0.02),
+               frameon=False, fontsize=7)
     fig.savefig(FIG / f"{name}.pdf")
     fig.savefig(FIG / f"{name}.png")
     plt.close(fig)
 
 
 def fig_strata(df):
-    sets = [ds for ds in ["sintel_final", "kitti15", "tartanair"] if ds in set(df.dataset)]
+    sets = [ds for ds in REPORT_DATASETS if ds in set(df.dataset)]
     strata = ["s0-10", "s10-40", "s40+", "noc", "occ"]
-    fig, axes = plt.subplots(1, len(sets), figsize=(3.4 * len(sets), 3.0), squeeze=False, sharey=True)
+    nrows, ncols = 2, 2
+    fig, axes = plt.subplots(nrows, ncols, figsize=(7.2, 5.6), sharey=True)
     hatches = ["", "//", "xx", "..", "\\\\"]
-    for ax, ds in zip(axes[0], sets):
+    for ax, ds in zip(axes.flat, sets):
         sub = df[(df.dataset == ds) & df.method.isin(DENSE)].set_index("method").reindex(DENSE)
         x = np.arange(len(DENSE))
         w = 0.16
         for k, s in enumerate(strata):
-            ax.bar(x + (k - 2) * w, sub[f"C3_{s}"], w, label=s, color=str(0.15 + 0.17 * k), hatch=hatches[k], edgecolor="black", lw=0.3)
+            vals = sub[f"C3_{s}"]
+            ax.bar(x + (k - 2) * w, vals, w, label=s, color=str(0.52 + 0.11 * k), hatch=hatches[k],
+                   edgecolor="black", lw=0.3)
         ax.set_xticks(x)
-        ax.set_xticklabels(DENSE, rotation=60, ha="right", fontsize=7)
+        ax.set_xticklabels(DENSE, rotation=60, ha="right", fontsize=6.5)
         ax.set_title(TITLES[ds])
         ax.set_ylim(0, 1)
-    axes[0, 0].set_ylabel(r"$C(3)$")
+    for ax in axes[:, 0]:
+        ax.set_ylabel(r"$C(3)$")
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=5, bbox_to_anchor=(0.5, 1.0), frameon=False, fontsize=8)
+    fig.legend(handles, labels, loc="lower center", ncol=5, bbox_to_anchor=(0.5, 0.01), frameon=False, fontsize=8)
+    fig.subplots_adjust(bottom=0.18, hspace=0.45, wspace=0.12)
     fig.savefig(FIG / "strata.pdf")
     fig.savefig(FIG / "strata.png")
     plt.close(fig)
@@ -253,11 +283,11 @@ def rank_inversion(df):
                               epe_better=ms[a] if epe[a] < epe[b] else ms[b],
                               c1_better=ms[a] if curves[a][i_c1] > curves[b][i_c1] else ms[b]))
     ax.axhline(1, color="black", lw=0.5)
-    ax.set_xscale("log")
-    ax.set_xticks([0.1, 0.25, 0.5, 1, 2, 5, 10])
-    ax.set_xticklabels(["0.1", "0.25", "0.5", "1", "2", "5", "10"])
+    apply_tau_axis(ax, lo=0.05, hi=10)
+    ax.set_xticks([0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10])
+    ax.set_xticklabels(["0.05", "0.1", "0.25", "0.5", "1", "2", "5", "10"])
     ax.set_xlabel(r"$\tau$, пикс.")
-    ax.set_ylabel(r"Кендалл $\tau_K$(средний EPE, $C(\tau)$)")
+    ax.set_ylabel(r"$\tau_K(-\mathrm{EPE}, C(\tau))$")
     ax.set_ylim(0.3, 1.03)
     ax.legend(fontsize=7)
     fig.savefig(FIG / "rank_inversion.pdf")
@@ -297,14 +327,15 @@ def fb_analysis(df):
     px.to_csv(RES / "fb_pixel_level.csv", index=False)
     ml.to_csv(RES / "fb_method_level.csv", index=False)
 
-    sets = [ds for ds in ["sintel_final", "kitti15", "tartanair"] if ds in set(df.dataset)]
+    sets = [ds for ds in REPORT_DATASETS if ds in set(df.dataset)]
     fig, axes = plt.subplots(1, 2, figsize=(7.0, 3.0))
     ax = axes[0]
-    for ds, mk in zip(sets, "osd"):
+    for ds, mk in zip(sets, "osD^"):
         sub = df[(df.dataset == ds) & df.method.isin(DENSE)]
-        ax.scatter(sub["fb_all_C3"], sub["C3"], marker=mk, s=22, label=TITLES[ds], facecolors="none" if mk == "o" else None, edgecolors="black" if mk == "o" else None)
+        ax.scatter(sub["fb_all_C3"], sub["C3"], marker=mk, s=22, label=TITLES[ds],
+                   facecolors="none" if mk in "oD" else None, edgecolors="black" if mk in "oD" else None)
         fa = sub[sub.method == "Farneback"]
-        if not fa.empty:
+        if not fa.empty and ds == "tartanair":
             ax.annotate("Farneback", (fa.fb_all_C3.iloc[0], fa.C3.iloc[0]), fontsize=6, xytext=(-40, -3),
                         textcoords="offset points")
     ax.plot([0, 1], [0, 1], color="black", lw=0.5)
@@ -330,11 +361,8 @@ def fb_analysis(df):
     hs = [d["PyrLK/sparse_fb_hist"].sum(0) for d in gap4 if "PyrLK/sparse_fb_hist" in d]
     if hs:
         ax.plot(PLOT_TAUS, metrics.curve_from_hist(np.sum(hs, 0), PLOT_TAUS), label="PyrLK (точки)", **style("PyrLK", marks))
-    ax.set_xscale("log")
-    ax.set_xlim(0.1, 20)
+    apply_tau_axis(ax)
     ax.set_ylim(0, 1)
-    ax.set_xticks([0.1, 0.5, 1, 3, 10, 20])
-    ax.set_xticklabels(["0.1", "0.5", "1", "3", "10", "20"])
     ax.set_xlabel(r"$\tau$, пикс.")
     ax.set_ylabel(r"$C_{FB}(\tau)$")
     ax.set_title("EuRoC + UZH-FPV, без эталона, шаг 4", fontsize=8)
@@ -389,16 +417,19 @@ def load_latency(tracking=False):
     return pd.concat([lat, gpu.assign(config="gpu")], ignore_index=True)
 
 
+def budget_latency(tracking=False):
+    lat = pd.read_csv(RES / "latency_budget.csv")
+    return lat[lat["mode"] == ("sparse" if tracking else "dense")]
+
+
 def pareto(df, dataset="tartanair", resolution="640x480"):
-    lat = load_latency()
-    if lat is None:
-        return
+    lat = budget_latency()
     lat = lat[lat.resolution == resolution]
     sub = df[df.dataset == dataset].set_index("method")
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.0), sharey=False)
     rows = []
     views = [
-        ({"neural": "gpu", "classical": "cpu-1t"}, "GPU (нейросети) / CPU 1 поток (классика)"),
+        ({"neural": "gpu-fp32", "classical": "cpu-1t"}, "GPU (нейросети) / CPU 1 поток (классика)"),
         ({"neural": "cpu-4t", "classical": "cpu-4t"}, "CPU, 4 потока"),
     ]
     for ax, (cfg_by_family, title) in zip(axes, views):
@@ -411,7 +442,7 @@ def pareto(df, dataset="tartanair", resolution="640x480"):
                 cfgs = lat[(lat.method == m) & (lat.config == cfg)]
                 if cfgs.empty:
                     continue
-                pts.append((m, float(cfgs.median_ms.iloc[0]), float(sub.loc[m, f"C{tau}"])))
+                pts.append((m, float(cfgs.p95_ms.iloc[0]), float(sub.loc[m, f"C{tau}"])))
             pts.sort(key=lambda p: p[1])
             front, best = [], -1
             for p in pts:
@@ -430,7 +461,7 @@ def pareto(df, dataset="tartanair", resolution="640x480"):
         ticks = [t for t in (1, 2, 5, 10, 20, 50, 100, 1000) if 0.8 * lo <= t <= 1.2 * hi]
         ax.set_xticks(ticks)
         ax.set_xticklabels([str(t) for t in ticks])
-        ax.set_xlabel(f"задержка при {resolution}, мс")
+        ax.set_xlabel(f"p95 задержки при {resolution}, мс")
         ax.set_title(title, fontsize=8)
     handles, labels = axes[0].get_legend_handles_labels()
     fronts = [(h, lb) for h, lb in zip(handles, labels) if lb.startswith("Парето")]
@@ -456,15 +487,15 @@ SCENARIOS = [
 PLATFORMS = {"gpu": {"neural": "gpu-fp32", "classical": "cpu-1t"}, "cpu": {"neural": "cpu-4t", "classical": "cpu-4t"}}
 
 
-def selection(df, threshold, datasets_=("tartanair",), resolution="640x480"):
+def selection(df, threshold, datasets_=("tartanair",), resolution="640x480", *, scenarios=None):
     """Compare the same set of candidates within each scenario's p95 budget."""
-    latencies = {"dense": load_latency(), "sparse": load_latency(tracking=True)}
+    latencies = {"dense": budget_latency(), "sparse": budget_latency(tracking=True)}
     rows = []
     for ds in datasets_:
         sub = df[df.dataset == ds].set_index("method")
         if sub.empty:
             continue
-        for use, mode, tau, budget, plat in SCENARIOS:
+        for use, mode, tau, budget, plat in (SCENARIOS if scenarios is None else scenarios):
             stabilization = use == "Стабилизация"
             c_min = threshold if stabilization else None
             lat = latencies[mode]
@@ -485,19 +516,31 @@ def selection(df, threshold, datasets_=("tartanair",), resolution="640x480"):
                     c, epe = sub.loc[m, f"C{tau:g}"], sub.loc[m, "mean_epe"]
                 if np.isfinite(c) and np.isfinite(epe):
                     cands.append((m, float(ms.p95_ms.iloc[0]), float(c), float(epe)))
-            base = dict(dataset=ds, use_case=use, mode=mode, tau=tau, budget_ms=budget, platform=plat, c_min=c_min)
+            base = dict(dataset=ds, use_case=use, mode=mode, tau=tau, budget_ms=budget, platform=plat,
+                        c_min=np.nan if c_min is None else c_min)
             enough = [p for p in cands if not stabilization or (c_min is not None and p[2] >= c_min)]
             key = (lambda p: (p[1], -p[2])) if stabilization else (lambda p: (-p[2], p[1]))
             by_c = min(enough, key=key, default=(None, np.nan, np.nan, np.nan))
             by_epe = min(cands, key=lambda p: (p[3], p[1]), default=None)
+            fastest = min(cands, key=lambda p: p[1], default=(None, np.nan, np.nan, np.nan))
             rows.append(dict(base, n_candidates=len(cands), n_eligible=len(enough),
+                             choice_fastest=fastest[0], C_fastest=fastest[2], latency_fastest=fastest[1],
                              choice_C=by_c[0], C_choice=by_c[2], latency_choice=by_c[1],
                              choice_EPE=by_epe[0] if by_epe else None, C_of_EPE_choice=by_epe[2] if by_epe else np.nan,
                              latency_EPE_choice=by_epe[1] if by_epe else np.nan,
                              same=by_epe[0] == by_c[0] if by_epe and by_c[0] else None))
-    out = pd.DataFrame(rows)
-    out.to_csv(RES / "selection.csv", index=False)
-    return out
+    return pd.DataFrame(rows)
+
+
+def selection_report(df, threshold):
+    selection(df, threshold).to_csv(RES / "selection.csv", index=False)
+    scenarios = [("Фронтенд VIO", "sparse", 1, t, platform)
+                 for platform in ("cpu", "gpu") for t in (5, 10, 15, 20, 33, 40, 50, 60, 80)]
+    sweep = [selection(df, None, scenarios=scenarios)]
+    for c_min in (0.75, threshold, 0.79, 0.80, 0.85, 0.90, 0.92):
+        if c_min is not None:
+            sweep.append(selection(df, c_min, scenarios=[s for s in SCENARIOS if s[0] == "Стабилизация"]))
+    pd.concat(sweep, ignore_index=True).to_csv(RES / "selection_sensitivity.csv", index=False)
 
 
 def stabilization_summary(df, st):
@@ -544,6 +587,9 @@ def usecases(df, proxy_dataset="tartanair"):
     tr["survival"] = tr.alive / tr.n0
     length = int(tr.k.max())
     last = tr[tr.k == length]
+    per_seq = last.groupby(["seq", "method"]).agg(
+        windows=("start", "size"), survival=("survival", "mean"), sampson_p90=("sampson_p90", "median"))
+    per_seq.to_csv(RES / "usecase_tracking_by_sequence.csv")
     track = last.groupby("method").agg(survival=("survival", "mean")).reset_index()
     eu = tr[tr.seq.str.startswith("euroc") & tr.sampson_median.notna()] if "sampson_median" in tr else tr.iloc[:0]
     if not eu.empty:
@@ -553,12 +599,14 @@ def usecases(df, proxy_dataset="tartanair"):
     track.to_csv(RES / "usecase_tracking_summary.csv", index=False)
 
     correlations = []
-    matched = df[["dataset", "method", "sparse_C1"]].merge(track[["method", "sampson_p90"]], on="method").dropna()
+    matched = df[["dataset", "method", "sparse_C1", "sparse_epe10"]].merge(
+        track[["method", "sampson_p90"]], on="method").dropna()
     for ds, group in matched.groupby("dataset"):
         neural = group.method.isin(NEURAL)
         for label, sample in (("all", group), ("classical", group[~neural]), ("neural", group[neural])):
             correlations.append(dict(dataset=ds, family=label, methods=len(sample),
-                                     rho=metrics.spearman(sample.sparse_C1, -sample.sampson_p90)))
+                                     rho=metrics.spearman(sample.sparse_C1, -sample.sampson_p90),
+                                     rho_epe10=metrics.spearman(-sample.sparse_epe10, -sample.sampson_p90)))
     pd.DataFrame(correlations).to_csv(RES / "usecase_tracking_ranks.csv", index=False)
 
     fig, axes = plt.subplots(1, 2, figsize=(7.2, 3.0))
@@ -591,7 +639,7 @@ def usecases(df, proxy_dataset="tartanair"):
     ax.set_xticks(x)
     ax.set_xticklabels(ms, rotation=60, ha="right", fontsize=7)
     ax.set_ylabel(r"$\Delta$PSNR, дБ")
-    ax.set_title("Стабилизация (гомография по потоку)", fontsize=8)
+    ax.set_title("Выравнивание кадров гомографией", fontsize=8)
     ax.legend(fontsize=7)
     fig.savefig(FIG / "usecases.pdf")
     fig.savefig(FIG / "usecases.png")
@@ -600,7 +648,7 @@ def usecases(df, proxy_dataset="tartanair"):
 
 
 TAB = ROOT / "paper" / "tables"
-TEX_NAMES = {"Farneback": "Farneb\\\"ack"}
+TEX_NAMES = {"Farneback": "Farneb\\\"ack", "PyrLK": "PyrLK-default"}
 PLATFORM_RU = {"gpu": "GPU", "cpu": "CPU"}
 
 
@@ -618,10 +666,51 @@ def _bold_best(values, nd, higher=True):
     return [f"\\textbf{{{_num(v, nd)}}}" if best is not None and v == best else _num(v, nd) for v in values]
 
 
+def sparse_dense_ranks(df):
+    """Kendall agreement between dense C(τ) and the same dense methods at shared points."""
+    rows = []
+    for ds in GT_SETS:
+        sub = df[(df.dataset == ds) & df.method.isin(DENSE)].dropna(subset=["C1", "sparse_C1"])
+        if len(sub) < 3:
+            continue
+        for tau in (1, 3):
+            dense = sub[f"C{tau}"]
+            pts = sub[f"sparse_C{tau}"]
+            rows.append(dict(
+                dataset=ds, tau=tau, n=len(sub),
+                kendall=metrics.kendall(dense, pts),
+                spearman=metrics.spearman(dense, pts),
+            ))
+    out = pd.DataFrame(rows)
+    out.to_csv(RES / "sparse_dense_ranks.csv", index=False)
+    return out
+
+
+def tracking_table(df):
+    proxy = df[df.dataset == "tartanair"].set_index("method")
+    windows = pd.read_csv(RES / "usecase_tracking.csv")
+    eu = windows[windows.seq.str.startswith("euroc/") & (windows.k == 30)].copy()
+    eu["retained"] = eu.alive / eu.n0
+    track = eu.groupby("method").agg(retained=("retained", "mean"), error=("sampson_p90", "median"))
+    lat = budget_latency(tracking=True).set_index(["method", "config", "resolution"])
+    lines = [r"\begin{tabular}{lrrrrrr}", r"\hline",
+             r"Алгоритм & $C_{\rm pts}(1)$ & $E_{10}$ & $R$, \% & $S_{90}$ & "
+             r"$t_{95}$, $640\times480$ & $t_{95}$, $752\times480$ \\", r"\hline"]
+    for name in METHODS:
+        config = "gpu-fp32" if name in NEURAL else "cpu-4t"
+        row = [r"Farneb{\"a}ck" if name == "Farneback" else name,
+               _num(proxy.loc[name, "sparse_C1"]), _num(proxy.loc[name, "sparse_epe10"], 2),
+               _num(100 * track.loc[name, "retained"], 1), _num(track.loc[name, "error"], 2)]
+        row += [_num(lat.loc[(name, config, res), "p95_ms"], 2) for res in ("640x480", "752x480")]
+        lines.append(" & ".join(row) + r" \\")
+    lines.extend([r"\hline", r"\end{tabular}"])
+    (TAB / "tracking_journal.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def latex_tables(df):
     TAB.mkdir(parents=True, exist_ok=True)
     lat = load_latency()
-    sets = [ds for ds in ["sintel_final", "kitti15", "tartanair"] if ds in set(df.dataset)]
+    sets = [ds for ds in REPORT_DATASETS if ds in set(df.dataset)]
     cols = {}
     for ds in sets:
         sub = df[(df.dataset == ds)].set_index("method").reindex(DENSE)
@@ -633,19 +722,85 @@ def latex_tables(df):
         cells = [TEX_NAMES.get(m, m)]
         for ds in sets:
             cells += [cols[(ds, "epe")][i], cols[(ds, "c1")][i], cols[(ds, "c3")][i]]
-        if lat is not None:
-            r = lat[(lat.method == m) & (lat.resolution == "640x480")].set_index("config").median_ms
-            cells += [_num(r.get("gpu", np.nan), 1), _num(r.get("cpu-1t", np.nan), 1)]
         lines.append(" & ".join(cells) + r" \\")
     head = " & ".join(f"\\multicolumn{{3}}{{c}}{{{TITLES[ds]}}}" for ds in sets)
     sub_head = " & ".join(["EPE & $C(1)$ & $C(3)$"] * len(sets))
-    ncol = 1 + 3 * len(sets) + (2 if lat is not None else 0)
-    lat_head = r" & \multicolumn{2}{c}{Задержка, мс}" if lat is not None else ""
-    lat_sub = " & GPU & CPU" if lat is not None else ""
     (TAB / "main.tex").write_text(
-        f"\\begin{{tabular}}{{l{'r' * (ncol - 1)}}}\n\\toprule\nМетод & {head}{lat_head} \\\\\n"
-        f" & {sub_head}{lat_sub} \\\\\n\\midrule\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n",
+        f"\\begin{{tabular}}{{l{'r' * (3 * len(sets))}}}\n\\toprule\nМетод & {head} \\\\\n"
+        f" & {sub_head} \\\\\n\\midrule\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n",
         encoding="utf-8")
+
+    group = " & ".join(r"\multicolumn{2}{c}{" + TITLES[ds] + "}" for ds in sets)
+    journal = [r"\begin{tabular}{l" + "rr" * len(sets) + "}", r"\hline",
+               "Алгоритм & " + group + r" \\",
+               " & " + " & ".join([r"$\bar e$ & $C(1)$"] * len(sets)) + r" \\", r"\hline"]
+    for i, method in enumerate(DENSE):
+        pairs = [cols[ds, metric][i] for ds in sets for metric in ("epe", "c1")]
+        journal.append(" & ".join([TEX_NAMES.get(method, method), *pairs]) + r" \\")
+    journal.extend([r"\hline", r"\end{tabular}"])
+    (TAB / "dense_journal.tex").write_text("\n".join(journal) + "\n", encoding="utf-8")
+
+    if lat is not None:
+        lat_lines = []
+        for m in DENSE:
+            r640 = lat[(lat.method == m) & (lat.resolution == "640x480")].set_index("config").median_ms
+            r1024 = lat[(lat.method == m) & (lat.resolution == "1024x436")].set_index("config").median_ms
+            lat_lines.append(" & ".join([
+                TEX_NAMES.get(m, m),
+                _num(r640.get("gpu", np.nan), 1),
+                _num(r1024.get("gpu", np.nan), 1),
+                _num(r640.get("cpu-1t", np.nan), 1),
+                _num(r640.get("cpu-4t", np.nan), 1),
+            ]) + r" \\")
+        (TAB / "latency.tex").write_text(
+            "\\begin{tabular}{lrrrr}\n\\toprule\n"
+            "Метод & GPU$_{640}$ & GPU$_{1024}$ & CPU$_{640}$, 1 поток & CPU$_{640}$, 4 потока \\\\\n"
+            "\\midrule\n" + "\n".join(lat_lines) + "\n\\bottomrule\n\\end{tabular}\n",
+            encoding="utf-8")
+
+    # Sparse metrics: same four datasets, all dense methods + PyrLK at shared points.
+    sparse_methods = [
+        m for m in METHODS
+        if df[(df.method == m) & df.dataset.isin(sets)]["sparse_C1"].notna().any()
+    ]
+    if sparse_methods:
+        scols = {}
+        for ds in sets:
+            sub = df[(df.dataset == ds)].set_index("method").reindex(sparse_methods)
+            scols[(ds, "c1")] = _bold_best(sub.sparse_C1.tolist(), 3)
+            scols[(ds, "c3")] = _bold_best(sub.sparse_C3.tolist(), 3)
+            scols[(ds, "epe")] = _bold_best(sub.sparse_epe10.tolist(), 2, higher=False)
+        s_lines = []
+        for i, m in enumerate(sparse_methods):
+            cells = [TEX_NAMES.get(m, m)]
+            for ds in sets:
+                cells += [scols[(ds, "c1")][i], scols[(ds, "c3")][i], scols[(ds, "epe")][i]]
+            s_lines.append(" & ".join(cells) + r" \\")
+        s_head = " & ".join(f"\\multicolumn{{3}}{{c}}{{{TITLES[ds]}}}" for ds in sets)
+        s_sub = " & ".join([r"$C_{\mathrm{pts}}(1)$ & $C_{\mathrm{pts}}(3)$ & EPE$_{10}$"] * len(sets))
+        (TAB / "sparse.tex").write_text(
+            f"\\begin{{tabular}}{{l{'r' * (3 * len(sets))}}}\n\\toprule\nМетод & {s_head} \\\\\n"
+            f" & {s_sub} \\\\\n\\midrule\n" + "\n".join(s_lines) + "\n\\bottomrule\n\\end{tabular}\n",
+            encoding="utf-8")
+
+    ranks_path = RES / "sparse_dense_ranks.csv"
+    if ranks_path.exists():
+        ranks = pd.read_csv(ranks_path)
+        r_lines = []
+        for ds in sets:
+            block = ranks[ranks.dataset == ds].set_index("tau")
+            if block.empty:
+                continue
+            r_lines.append(
+                f"{TITLES[ds]} & {_num(block.loc[1].kendall, 2)} & {_num(block.loc[1].spearman, 2)} & "
+                f"{_num(block.loc[3].kendall, 2)} & {_num(block.loc[3].spearman, 2)} & "
+                f"{int(block.loc[1].n)} \\\\"
+            )
+        (TAB / "sparse_dense_ranks.tex").write_text(
+            "\\begin{tabular}{lrrrrr}\n\\toprule\n"
+            "Набор & $\\tau_K$, $C(1)$ & $\\rho_S$, $C(1)$ & $\\tau_K$, $C(3)$ & $\\rho_S$, $C(3)$ & $n$ \\\\\n"
+            "\\midrule\n" + "\n".join(r_lines) + "\n\\bottomrule\n\\end{tabular}\n",
+            encoding="utf-8")
 
     sel_path = RES / "selection.csv"
     if sel_path.exists():
@@ -657,21 +812,22 @@ def latex_tables(df):
             tau = f"{r.tau:g}".replace(".", "{,}")
             head = f"{r.use_case} ({r.mode}) & {tau} & {r.budget_ms:g} & {PLATFORM_RU[r.platform]} & {crit}"
             if not r.n_candidates:
-                rows.append(head + r" & \multicolumn{6}{c}{нет кандидатов} \\")
+                rows.append(head + r" & \multicolumn{7}{c}{нет кандидатов} \\")
                 continue
             epe_choice = TEX_NAMES.get(r.choice_EPE, r.choice_EPE) if isinstance(r.choice_EPE, str) else "--"
             c_choice = TEX_NAMES.get(r.choice_C, r.choice_C) if isinstance(r.choice_C, str) else "--"
             rows.append(f"{head} & {c_choice} & {_num(r.C_choice)} & "
                         f"{_num(r.latency_choice, 1)} & {epe_choice} & {_num(r.C_of_EPE_choice)} & "
-                        f"{_num(r.latency_EPE_choice, 1)} \\\\")
+                        f"{_num(r.latency_EPE_choice, 1)} & {TEX_NAMES.get(r.choice_fastest, r.choice_fastest)} \\\\")
         (TAB / "selection.tex").write_text(
-            "\\begin{tabular}{lrrllllrlrr}\n\\toprule\n"
-            " & & & & & \\multicolumn{3}{c}{Выбор по методике} & \\multicolumn{3}{c}{Выбор по EPE} \\\\\n"
-            "Сценарий & $\\tau^*$ & $T$, мс & Платф. & Критерий & метод & $C$ & p95, мс & метод & $C$ & p95, мс \\\\\n"
+            "\\begin{tabular}{lrrlllrrlrrl}\n\\toprule\n"
+            " & & & & & \\multicolumn{3}{c}{Выбор по методике} & \\multicolumn{3}{c}{Выбор по EPE} & По времени \\\\\n"
+            "Сценарий & $\\tau^*$ & $T$, мс & Стенд & Критерий & метод & $C$ & p95, мс & метод & $C$ & p95, мс & метод \\\\\n"
             "\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n", encoding="utf-8")
 
     st_path, tr_path = RES / "usecase_stabilization_summary.csv", RES / "usecase_tracking_summary.csv"
     if st_path.exists() and tr_path.exists():
+        tracking_table(df)
         st = pd.read_csv(st_path)
         tr = pd.read_csv(tr_path).set_index("method")
         g1 = st[st.gap == 1].set_index("method").reindex(METHODS)
@@ -709,24 +865,24 @@ def latex_tables(df):
         (TAB / "fb.tex").write_text(
             "\\begin{tabular}{lrrrrrr}\n\\toprule\n"
             " & \\multicolumn{3}{c}{Уровень пикселей} & \\multicolumn{3}{c}{Уровень методов} \\\\\n"
-            "Датасет & $\\rho_S$ (мед.) & $\\rho_S$ (диапазон) & AUROC & Покрытие, \\% & $\\tau_K$, $C(1)$ & $\\tau_K$, $C(3)$ \\\\\n"
+            "Набор & $\\rho_S$ (мед.) & $\\rho_S$ (диапазон) & AUROC & Покрытие, \\% & $\\tau_K$, $C(1)$ & $\\tau_K$, $C(3)$ \\\\\n"
             "\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n", encoding="utf-8")
 
 
 def main():
     FIG.mkdir(exist_ok=True)
     df = summarize()
-    fig_curves(["sintel_final", "kitti15", "tartanair"], "curves")
-    fig_curves(["sintel_clean"], "curves_sintel_clean")
-    fig_curves(["sintel_final", "kitti15", "tartanair"], "sparse", sparse=True)
+    fig_curves(REPORT_DATASETS, "curves", sparse=False)
+    fig_curves(REPORT_DATASETS, "sparse", sparse=True)
     if not df.empty:
         fig_strata(df)
         rank_inversion(df)
         scene_intervals()
+        sparse_dense_ranks(df)
         fb_analysis(df)
         pareto(df)
         threshold = usecases(df)
-        selection(df, threshold)
+        selection_report(df, threshold)
         latex_tables(df)
     print(df.round(3).to_string())
 

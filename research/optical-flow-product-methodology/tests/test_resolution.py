@@ -5,10 +5,53 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from ofbench import dataset_motion, datasets, metrics, resolution
+from ofbench import dataset_motion, datasets, journal_figures, metrics, resolution
 
 
 class ResolutionTests(unittest.TestCase):
+    def test_rank_changes_exclude_ties_and_unpaired_trackers(self):
+        common = ["A", "B", "C"]
+        swaps = journal_figures.rank_changes(common, [.1, .2, .3], [.5, .2, .5])
+        self.assertEqual(swaps, [("A", "B")])
+
+    def test_resolution_change_is_median_of_paired_differences(self):
+        runs = {}
+        for ds, (before, after) in enumerate(((0, 9), (5, 4), (10, 7))):
+            run = {}
+            for scale in resolution.SCALES:
+                hits = before if scale == 1 else after
+                counts = resolution.hist(np.array([.2] * hits + [np.inf] * (10 - hits)))
+                for mode in ("dense", "points"):
+                    for units in ("native", "working"):
+                        run[f"A/{scale:g}/{mode}/{units}"] = counts[None, :]
+            runs[ds] = run
+        with patch.object(journal_figures.analyze, "DENSE", ["A"]):
+            summary, panels = journal_figures.delta_curves(runs, ["A"])
+        # Paired changes: +90, -10 and -30 pp; subtracting medians would yield +20.
+        at_one = summary[summary.tau == 1]
+        self.assertTrue(at_one.combinations.eq(3).all())
+        np.testing.assert_allclose(at_one.median_pp, -10)
+        for mode in ("dense", "points"):
+            np.testing.assert_allclose(panels[mode, .5][journal_figures.TAUS == 1], -10)
+
+    def test_print_panels_pool_method_dataset_pairs_before_median(self):
+        runs = {}
+        for ds, hits in enumerate(((1, 3), (2, 9))):
+            run = {}
+            for method, count in zip(("dense_method", "tracker"), hits):
+                for mode in (("dense", "points") if method == "dense_method" else ("points",)):
+                    for scale in resolution.SCALES:
+                        n = 10 if scale == 1 else count
+                        hist = resolution.hist(np.array([.2] * n + [np.inf] * (10 - n)))
+                        for units in ("native", "working"):
+                            run[f"{method}/{scale:g}/{mode}/{units}"] = hist[None, :]
+            runs[ds] = run
+        with patch.object(journal_figures.analyze, "DENSE", ["dense_method"]):
+            _, panels = journal_figures.delta_curves(runs, ["dense_method", "tracker"])
+        at_one = journal_figures.TAUS == 1
+        np.testing.assert_allclose(panels["dense", .5][at_one], -85)
+        np.testing.assert_allclose(panels["points", .5][at_one], -75)
+
     def test_native_flow_uses_actual_axis_scales_after_rounding(self):
         image = np.zeros((29, 51, 3), dtype=np.uint8)
         small, _, xy = resolution.resize_pair(image, image, 0.375)
