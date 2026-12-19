@@ -21,7 +21,7 @@ OUT = Path(__file__).resolve().parents[2] / "results"
 RESOLUTIONS = {"640x480": (640, 480), "1024x436": (1024, 436)}
 
 
-def measure(fn, warmup, reps, sync, inputs=((),)):
+def samples_ms(fn, warmup, reps, sync, inputs=((),)):
     for i in range(warmup):
         fn(*inputs[i % len(inputs)])
     times = []
@@ -34,7 +34,11 @@ def measure(fn, warmup, reps, sync, inputs=((),)):
         if sync:
             torch.cuda.synchronize()
         times.append(time.perf_counter() - t)
-    return np.median(times) * 1e3, np.percentile(times, 95) * 1e3
+    return np.asarray(times) * 1e3
+
+
+def measure(fn, warmup, reps, sync, inputs=((),)):
+    return np.percentile(samples_ms(fn, warmup, reps, sync, inputs), [50, 95])
 
 
 def configs(m):
@@ -48,10 +52,10 @@ def configs(m):
         yield "cpu-4t", None, 4
 
 
-def tracking_inputs():
+def tracking_inputs(per_sequence=5):
     batches = {}
     for sequence, load_frames in datasets.REAL_SEQUENCES.items():
-        pairs = datasets.real_pairs(load_frames(), stride=1, limit=5)
+        pairs = datasets.real_pairs(load_frames(), stride=1, limit=per_sequence)
         for _, a, b in pairs:
             h, w = a.shape[:2]
             pts = methods.shi_tomasi(a, max_corners=300)
@@ -89,15 +93,68 @@ def tracking_latency(names, reps):
     return rows
 
 
+def budget_inputs():
+    """Different native pairs, prepared before timing; no file I/O in the measurements."""
+    ids = [name for name, _ in datasets.tartanair_index()]
+    if len(ids) < 300:
+        raise ValueError("Need at least 300 TartanAir pairs for the budget experiment")
+    selected = set(np.random.default_rng(42).choice(ids, 300, replace=False))
+    yield "dense", "640x480", [(s.img1, s.img2) for s in datasets.tartanair(select=selected)]
+    for resolution, pairs in tracking_inputs(per_sequence=100).items():
+        yield "sparse", resolution, pairs
+
+
+def budget_benchmark():
+    """Repeat the selection measurements in fp32, preserving the original short runs."""
+    rows = []
+    for mode, resolution, pairs in budget_inputs():
+        if len(pairs) != 300:
+            raise ValueError(f"Expected 300 pairs for {mode} {resolution}, got {len(pairs)}")
+        np.random.default_rng(42).shuffle(pairs)
+        for name in methods.DENSE if mode == "dense" else methods.FACTORIES:
+            model = methods.build(name)
+            for config, device, threads in configs(model):
+                if model.family == "neural" and config != "gpu-fp32":
+                    continue
+                configure(model, device, threads)
+                fn = model.flow if mode == "dense" else lambda a, b, pts: usecases.step(model, a, b, pts)
+                times = samples_ms(fn, 10, len(pairs), device is not None, pairs)
+                rows.extend(dict(mode=mode, resolution=resolution, method=name, config=config,
+                                 trial=i, ms=ms) for i, ms in enumerate(times))
+                print(mode, resolution, name, config, np.percentile(times, [50, 95]), flush=True)
+            del model
+            torch.cuda.empty_cache()
+    trials = pd.DataFrame(rows)
+    trials.to_csv(OUT / "latency_trials.csv", index=False)
+    budget_summary(trials).to_csv(OUT / "latency_budget.csv", index=False)
+
+
+def budget_summary(trials):
+    rows = []
+    keys = ["mode", "resolution", "method", "config"]
+    for key, group in trials.groupby(keys):
+        times = group.ms.to_numpy()
+        rng = np.random.default_rng(42)
+        boot = np.percentile(rng.choice(times, (5000, len(times))), 95, axis=1)
+        lo, hi = np.percentile(boot, [2.5, 97.5])
+        rows.append(dict(zip(keys, key), reps=len(times), median_ms=np.median(times),
+                         p95_ms=np.percentile(times, 95), lo=lo, hi=hi))
+    return pd.DataFrame(rows)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--methods", nargs="*", default=list(methods.FACTORIES))
     ap.add_argument("--reps", type=int, default=30)
     ap.add_argument("--cpu-reps", type=int, default=5)
     ap.add_argument("--tracking", action="store_true", help="measure a full tracking step including FB rejection")
+    ap.add_argument("--budget", action="store_true", help="measure all selection configurations on 300 pairs each")
     args = ap.parse_args()
 
     OUT.mkdir(exist_ok=True)
+    if args.budget:
+        budget_benchmark()
+        return
     if args.tracking:
         path = OUT / "latency_tracking.csv"
         pd.DataFrame(tracking_latency(args.methods, args.reps)).to_csv(path, index=False)

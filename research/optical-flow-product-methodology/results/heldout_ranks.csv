@@ -1,0 +1,5 @@
+dataset,methods,kendall
+kitti15,9,0.8333333333333334
+sintel_clean,9,0.8888888888888888
+sintel_final,9,0.8888888888888888
+tartanair,9,0.8888888888888888

@@ -11,17 +11,19 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 
-from ofbench import analyze, metrics
+from ofbench import analyze, evidence, metrics
 from ofbench.resolution import DATASETS, RES, SCALES, pair_group
 
 TAUS = (0.5, 1, 3)
-PALETTES = {
-    **analyze.STYLE,
-    "PyrLK-default": dict(color="#101010", ls="-.", marker="x"),
-    "PyrLK-tuned": dict(color="#906000", ls=":", marker="v"),
-    "Basalt-SE2": dict(color="#8341a8", ls="-.", marker="s"),
-}
-METHOD_ORDER = tuple(m for m in PALETTES if m != "PyrLK")
+# Same roster and styles as the full-bench report; PyrLK-tuned omitted when identical to default.
+PALETTES = dict(analyze.STYLE)
+METHOD_ORDER = (
+    *analyze.DENSE,
+    "PyrLK-default",
+    "PyrLK-tuned",
+    "Basalt-SE2",
+)
+assert list(DATASETS) == analyze.REPORT_DATASETS
 
 
 def load_runs(dataset):
@@ -72,10 +74,89 @@ def csv_rows(dataset, results):
 
 
 def save_fig(fig, name, handles, labels):
-    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 0.008))
+    # Classical first (open/gray), then neural (filled/color) — same order as METHOD_ORDER.
+    fig.legend(handles, labels, loc="lower center", ncol=6, frameon=False, bbox_to_anchor=(0.5, 0.008),
+               fontsize=7)
     for ext in ("pdf", "png"):
         fig.savefig(analyze.FIG / f"{name}.{ext}")
     plt.close(fig)
+
+
+def _num(v, nd=3):
+    if v is None or (isinstance(v, float) and not np.isfinite(v)):
+        return "--"
+    return f"{v:.{nd}f}".replace(".", "{,}")
+
+
+def write_heldout_tables(df, duplicate_lk):
+    tab = analyze.TAB
+    tab.mkdir(parents=True, exist_ok=True)
+    evidence.heldout_ranks(df).to_csv(RES / "heldout_ranks.csv", index=False)
+    native = df[(df.units == "native") & (df.scale == 1) & (df.tau == 1)]
+    methods = [m for m in METHOD_ORDER if m in set(native.method)
+               and not (duplicate_lk and m == "PyrLK-tuned")]
+    # Points table: all algorithms that appear in the held-out sweep.
+    lines = []
+    for m in methods:
+        cells = [analyze.TEX_NAMES.get(m, m)]
+        for ds in DATASETS:
+            for mode in ("dense", "points"):
+                part = native[(native.dataset == ds) & (native.method == m) & (native["mode"] == mode)]
+                cells.append(_num(float(part.c.iloc[0]), 3) if not part.empty else "--")
+        lines.append(" & ".join(cells) + r" \\")
+    head = " & ".join(f"\\multicolumn{{2}}{{c}}{{{analyze.TITLES[ds]}}}" for ds in DATASETS)
+    sub = " & ".join([r"$C(1)$ & $C_{\mathrm{pts}}(1)$"] * len(DATASETS))
+    (tab / "heldout_c1.tex").write_text(
+        f"\\begin{{tabular}}{{l{'r' * (2 * len(DATASETS))}}}\n\\toprule\nМетод & {head} \\\\\n"
+        f" & {sub} \\\\\n\\midrule\n" + "\n".join(lines) + "\n\\bottomrule\n\\end{tabular}\n",
+        encoding="utf-8")
+
+    # Downscale degradation at 50% in native pixels for all methods.
+    half = df[(df.units == "native") & (df.scale == 0.5) & (df.tau == 1)]
+    d_lines = []
+    for m in methods:
+        cells = [analyze.TEX_NAMES.get(m, m)]
+        for ds in DATASETS:
+            for mode in ("dense", "points"):
+                part = half[(half.dataset == ds) & (half.method == m) & (half["mode"] == mode)]
+                if part.empty:
+                    cells.append("--")
+                else:
+                    value = _num(100 * float(part.delta_native_baseline.iloc[0]), 1)
+                    cells.append(f"${value}$")
+        d_lines.append(" & ".join(cells) + r" \\")
+    d_head = " & ".join(f"\\multicolumn{{2}}{{c}}{{{analyze.TITLES[ds]}}}" for ds in DATASETS)
+    d_sub = " & ".join([r"поле & точки"] * len(DATASETS))
+    (tab / "downscale50.tex").write_text(
+        f"\\begin{{tabular}}{{l{'r' * (2 * len(DATASETS))}}}\n\\toprule\n"
+        f"Метод & {d_head} \\\\\n & {d_sub} \\\\\n\\midrule\n"
+        + "\n".join(d_lines) + "\n\\bottomrule\n\\end{tabular}\n",
+        encoding="utf-8")
+    write_scale_examples(df)
+
+
+def write_scale_examples(df):
+    """Report levels first; the last column is a matched contrast, not a level."""
+    fixed = df[(df.units == "native") & (df.tau == 1)].set_index(["dataset", "mode", "method", "scale"])
+    rows = [r"\begin{tabular}{llrrrrc}\toprule",
+            r"Набор & Метод & 100\,\% & 75\,\% & 50\,\% & 37{,}5\,\% & Изменение при 50\,\% \\",
+            r"\midrule"]
+    for mode, title, examples in (
+        ("dense", "Все размеченные пиксели", [("sintel_clean", "DIS-medium"), ("sintel_clean", "RAFT-large"),
+                                             ("kitti15", "SEA-RAFT-M"), ("kitti15", "DIS-medium")]),
+        ("points", "Общие ключевые точки", [("kitti15", "PyrLK-default"), ("kitti15", "Basalt-SE2")]),
+    ):
+        rows.append(r"\multicolumn{7}{c}{" + title + r"} \\")
+        for ds, method in examples:
+            series = [fixed.loc[(ds, mode, method, scale)] for scale in SCALES]
+            half = series[SCALES.index(.5)]
+            levels = [_num(100 * row.c, 1) for row in series]
+            change, lo, hi = (_num(100 * v, 1) for v in (half.delta_native_baseline, half.lo, half.hi))
+            cells = [analyze.TITLES[ds], method, *levels, rf"${change}\;[{lo};\,{hi}]$"]
+            rows.append(" & ".join(cells) + r" \\")
+        rows.append(r"\midrule")
+    rows[-1] = r"\bottomrule"
+    (analyze.TAB / "scale_examples.tex").write_text("\n".join(rows) + "\n\\end{tabular}\n", encoding="utf-8")
 
 
 def draw_curves(runs, duplicate_lk):
@@ -90,10 +171,11 @@ def draw_curves(runs, duplicate_lk):
                 counts = results.get(f"{method}/1/{mode}/native")
                 if counts is None or (duplicate_lk and method == "PyrLK-tuned"):
                     continue
-                ax.plot(taus, metrics.curve_from_hist(counts.sum(0), taus), label=method, lw=1.3, ms=3,
-                        markevery=marks, **PALETTES[method])
-            ax.set(xscale="log", xlim=(0.1, 20), ylim=(0, 1.03))
-            ax.set_xticks([0.1, 0.5, 1, 3, 10, 20], labels=["0.1", "0.5", "1", "3", "10", "20"])
+                st = dict(PALETTES[method])
+                st.update(lw=1.45 if method in analyze.NEURAL else 1.25, ms=3.5, markevery=marks)
+                ax.plot(taus, metrics.curve_from_hist(counts.sum(0), taus), label=method, **st)
+            analyze.apply_tau_axis(ax)
+            ax.set_ylim(0, 1.03)
             if row == 0:
                 ax.set_title(analyze.TITLES[dataset])
             else:
@@ -104,29 +186,27 @@ def draw_curves(runs, duplicate_lk):
 
 
 def draw_resolution(df, mode, duplicate_lk):
-    fig, axes = plt.subplots(2, 4, figsize=(10.1, 5.7), sharex=True, sharey=True)
-    fig.subplots_adjust(left=0.092, right=0.99, bottom=0.23, top=0.93, hspace=0.15, wspace=0.14)
-    for row, unit in enumerate(("native", "working")):
-        for col, dataset in enumerate(DATASETS):
-            ax = axes[row, col]
-            block = df[(df.dataset == dataset) & (df.tau == 1) & (df.units == unit) & (df["mode"] == mode)]
-            for method in METHOD_ORDER:
-                part = block[block.method == method].sort_values("scale", ascending=False)
-                if part.empty or (duplicate_lk and method == "PyrLK-tuned"):
-                    continue
-                ax.plot(part.scale * 100, part.delta_native_baseline * 100, label=method,
-                        lw=1.25, ms=3, **PALETTES[method])
-            ax.axhline(0, color="0.5", ls=":", lw=0.8)
-            ax.set_xlim(103, 34)
-            ax.set_xticks([s * 100 for s in SCALES], labels=["100", "75", "50", "37.5"])
-            if row == 0:
-                ax.set_title(analyze.TITLES[dataset])
-            else:
-                ax.set_xlabel("Масштаб, %")
-    metric = r"$\Delta C(1)$" if mode == "dense" else r"$\Delta C_{\rm pts}(1)$"
-    axes[0, 0].set_ylabel(f"{metric}, п. п.\nИсходные пиксели")
-    axes[1, 0].set_ylabel(f"{metric}, п. п.\nРабочие пиксели")
-    save_fig(fig, f"resolution_{mode}", *axes[0, 0].get_legend_handles_labels())
+    fixed = df[(df.tau == 1) & (df.units == "native") & (df["mode"] == mode)]
+    names = [m for m in METHOD_ORDER if m in set(fixed.method) and not (duplicate_lk and m == "PyrLK-tuned")]
+    fig, axes = plt.subplots(1, len(DATASETS), figsize=(8.3, .25 * len(names) + .6), sharey=True)
+    fig.subplots_adjust(left=.15, right=.99, bottom=.02, top=.81, wspace=.08)
+    for ax, dataset in zip(axes, DATASETS):
+        values = fixed[fixed.dataset == dataset].pivot(index="method", columns="scale", values="c")
+        matrix = values.loc[names, list(SCALES)].to_numpy() * 100
+        ax.imshow(matrix, vmin=0, vmax=100, cmap="Blues", aspect="auto", interpolation="nearest")
+        for (i, j), value in np.ndenumerate(matrix):
+            ax.text(j, i, f"{value:.1f}".replace(".", ","), ha="center", va="center",
+                    color="white" if value >= 65 else "black", fontsize=9)
+        ax.set_title(analyze.TITLES[dataset], fontsize=10, pad=6)
+        ax.set_xticks(range(4), ["100", "75", "50", "37,5"])
+        ax.xaxis.tick_top()
+        ax.set_yticks(range(len(names)), names)
+        ax.tick_params(length=0)
+        ax.grid(False)
+        ax.spines[:].set_visible(False)
+    for ext in ("pdf", "png"):
+        fig.savefig(analyze.FIG / f"resolution_{mode}.{ext}", metadata={"CreationDate": None} if ext == "pdf" else {})
+    plt.close(fig)
 
 
 def draw_scale_curves(runs, duplicate_lk):
@@ -145,8 +225,9 @@ def draw_scale_curves(runs, duplicate_lk):
                     for scale, (color, ls) in zip(SCALES, styles):
                         counts = results[f"{method}/{scale:g}/{mode}/native"].sum(0)
                         ax.plot(taus, metrics.curve_from_hist(counts, taus), color=color, ls=ls, label=f"{scale:.1%}")
-                    ax.set(xscale="log", xlim=(0.1, 20), ylim=(0, 1.03), title=method)
-                    ax.set_xticks([0.1, 0.5, 1, 3, 10, 20], labels=["0.1", "0.5", "1", "3", "10", "20"])
+                    analyze.apply_tau_axis(ax)
+                    ax.set_ylim(0, 1.03)
+                    ax.set_title(method)
                     ax.tick_params(labelbottom=True, labelsize=8)
                 for ax in list(axes.flat)[len(names):]:
                     ax.set_visible(False)
@@ -176,6 +257,7 @@ def main():
     for mode in ("dense", "points"):
         draw_resolution(df, mode, duplicate_lk)
     draw_scale_curves(runs, duplicate_lk)
+    write_heldout_tables(df, duplicate_lk)
 
 
 if __name__ == "__main__":

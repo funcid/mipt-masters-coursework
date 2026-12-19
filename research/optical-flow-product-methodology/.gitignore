@@ -11,4 +11,8 @@ paper/*.toc
 paper/*.xdv
 paper/article_pdf.tex
 paper/article_local.pdf
+paper/journal_local.pdf
+paper/submission-resolution/
+paper/submission/
 figures/datasets_examples_local.*
+figures/journal_frames_local.jpg
