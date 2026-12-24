@@ -91,6 +91,13 @@ func TestRedisCache_HitMissTTLAndInvalidation(t *testing.T) {
 	if err := cache.InvalidateUser(ctx, "u1"); err != nil {
 		t.Fatal(err)
 	}
+	ttl, err := adminTTL(t, addr, domain.CacheVersionKey("u1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ttl <= 0 {
+		t.Fatalf("version key ttl=%s, want positive expiry", ttl)
+	}
 	newVersion, err := cache.Version(ctx, "u1")
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +244,26 @@ func TestRedisCache_FailedInvalidationDoesNotServeStaleKey(t *testing.T) {
 	}
 }
 
+func TestRedisCache_CanceledRequestDoesNotOpenCooldown(t *testing.T) {
+	requireDocker(t)
+	ctx := context.Background()
+	addr, terminate := startRedis(t, ctx)
+	defer terminate()
+
+	cache := newTestCache(addr)
+	t.Cleanup(func() { _ = cache.Close() })
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, err := cache.Get(canceled, "k"); err == nil {
+		t.Fatal("expected canceled get to fail")
+	}
+
+	if _, hit, err := cache.Get(ctx, "missing"); err != nil || hit {
+		t.Fatalf("cache stayed unavailable after canceled request: hit=%v err=%v", hit, err)
+	}
+}
+
 func TestNoopCache_AlwaysMisses(t *testing.T) {
 	t.Parallel()
 
@@ -257,7 +284,21 @@ func newTestCache(addr string) *rediscache.ReportCache {
 		DialTimeout:  200 * time.Millisecond,
 		ReadTimeout:  150 * time.Millisecond,
 		WriteTimeout: 150 * time.Millisecond,
+		VersionTTL:   time.Hour,
 	})
+}
+
+func adminTTL(t *testing.T, addr, key string) (time.Duration, error) {
+	t.Helper()
+	client := goredis.NewClient(&goredis.Options{
+		Addr:         addr,
+		DialTimeout:  time.Second,
+		ReadTimeout:  time.Second,
+		WriteTimeout: time.Second,
+		MaxRetries:   -1,
+	})
+	t.Cleanup(func() { _ = client.Close() })
+	return client.TTL(context.Background(), key).Result()
 }
 
 func startRedis(t *testing.T, ctx context.Context) (string, func()) {

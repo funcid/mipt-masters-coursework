@@ -10,7 +10,7 @@ test-integration:
 	go test ./internal/adapter/redis ./internal/adapter/postgres ./internal/usecase/transaction -count=1
 
 cover:
-	go test ./internal/domain ./internal/usecase/... ./internal/adapter/http/gateway ./internal/adapter/redis ./internal/adapter/postgres -coverprofile=cover.out -count=1 -p 1
+	go test ./internal/domain ./internal/usecase/... ./internal/adapter/http/gateway ./internal/adapter/redis ./internal/adapter/postgres ./internal/pkg/config -coverprofile=cover.out -count=1 -p 1
 	go tool cover -func=cover.out
 
 race:

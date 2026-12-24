@@ -30,6 +30,7 @@ type Options struct {
 	DialTimeout  time.Duration
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
+	VersionTTL   time.Duration
 	Log          *slog.Logger
 }
 
@@ -39,6 +40,7 @@ type ReportCache struct {
 	client     *redis.Client
 	log        *slog.Logger
 	cmdTimeout time.Duration
+	versionTTL time.Duration
 	metrics    counters
 
 	mu               sync.Mutex
@@ -55,6 +57,9 @@ func New(opts Options) *ReportCache {
 	}
 	if opts.WriteTimeout <= 0 {
 		opts.WriteTimeout = defaultWriteTimeout
+	}
+	if opts.VersionTTL <= 0 {
+		opts.VersionTTL = 25 * time.Hour
 	}
 	log := opts.Log
 	if log == nil {
@@ -76,6 +81,7 @@ func New(opts Options) *ReportCache {
 		client:     client,
 		log:        log,
 		cmdTimeout: opts.DialTimeout + opts.ReadTimeout,
+		versionTTL: opts.VersionTTL,
 		dirtyUsers: make(map[string]struct{}),
 	}
 }
@@ -89,6 +95,7 @@ func (c *ReportCache) Version(ctx context.Context, userID string) (int64, error)
 		c.metrics.readErrors.Add(1)
 		return 0, errCacheUnavailable
 	}
+	parent := ctx
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
 
@@ -98,11 +105,12 @@ func (c *ReportCache) Version(ctx context.Context, userID string) (int64, error)
 		return 0, nil
 	}
 	if err != nil {
-		c.noteErr(err)
+		c.noteErr(parent, err)
 		c.metrics.readErrors.Add(1)
 		return 0, err
 	}
 	c.noteOK()
+	c.touchVersion(ctx, userID)
 	return n, nil
 }
 
@@ -114,7 +122,9 @@ func (c *ReportCache) Get(ctx context.Context, key string) (*domain.SummaryRepor
 	var report domain.SummaryReport
 	if err := json.Unmarshal(raw, &report); err != nil {
 		c.metrics.readErrors.Add(1)
-		_ = c.Del(ctx, key)
+		if delErr := c.Del(ctx, key); delErr != nil {
+			c.log.Warn("failed to delete corrupt report cache key", "err", delErr, "key", key)
+		}
 		return nil, false, err
 	}
 	c.metrics.hits.Add(1)
@@ -138,7 +148,9 @@ func (c *ReportCache) GetBudgets(ctx context.Context, key string) ([]domain.Budg
 	var budgets []domain.Budget
 	if err := json.Unmarshal(raw, &budgets); err != nil {
 		c.metrics.readErrors.Add(1)
-		_ = c.Del(ctx, key)
+		if delErr := c.Del(ctx, key); delErr != nil {
+			c.log.Warn("failed to delete corrupt budget cache key", "err", delErr, "key", key)
+		}
 		return nil, false, err
 	}
 	c.metrics.hits.Add(1)
@@ -162,10 +174,11 @@ func (c *ReportCache) Del(ctx context.Context, keys ...string) error {
 		c.metrics.invalidateErrors.Add(1)
 		return errCacheUnavailable
 	}
-	ctx, cancel := c.withTimeout(context.WithoutCancel(ctx))
+	parent := context.WithoutCancel(ctx)
+	ctx, cancel := c.withTimeout(parent)
 	defer cancel()
 	if err := c.client.Del(ctx, keys...).Err(); err != nil {
-		c.noteErr(err)
+		c.noteErr(parent, err)
 		c.metrics.invalidateErrors.Add(1)
 		return err
 	}
@@ -203,6 +216,7 @@ func (c *ReportCache) getBytes(ctx context.Context, key string) ([]byte, bool, e
 		c.metrics.readErrors.Add(1)
 		return nil, false, errCacheUnavailable
 	}
+	parent := ctx
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
 
@@ -213,7 +227,7 @@ func (c *ReportCache) getBytes(ctx context.Context, key string) ([]byte, bool, e
 		return nil, false, nil
 	}
 	if err != nil {
-		c.noteErr(err)
+		c.noteErr(parent, err)
 		c.metrics.readErrors.Add(1)
 		return nil, false, err
 	}
@@ -226,10 +240,11 @@ func (c *ReportCache) setBytes(ctx context.Context, key string, raw []byte, ttl 
 		c.metrics.writeErrors.Add(1)
 		return errCacheUnavailable
 	}
+	parent := ctx
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
 	if err := c.client.Set(ctx, key, raw, ttl).Err(); err != nil {
-		c.noteErr(err)
+		c.noteErr(parent, err)
 		c.metrics.writeErrors.Add(1)
 		return err
 	}
@@ -238,15 +253,26 @@ func (c *ReportCache) setBytes(ctx context.Context, key string, raw []byte, ttl 
 }
 
 func (c *ReportCache) incrVersion(ctx context.Context, userID string) error {
+	parent := ctx
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
-	if err := c.client.Incr(ctx, domain.CacheVersionKey(userID)).Err(); err != nil {
-		c.noteErr(err)
+	key := domain.CacheVersionKey(userID)
+	pipe := c.client.TxPipeline()
+	pipe.Incr(ctx, key)
+	pipe.Expire(ctx, key, c.versionTTL)
+	if _, err := pipe.Exec(ctx); err != nil {
+		c.noteErr(parent, err)
 		return err
 	}
 	c.noteOK()
 	c.clearDirty(userID)
 	return nil
+}
+
+func (c *ReportCache) touchVersion(ctx context.Context, userID string) {
+	if err := c.client.Expire(ctx, domain.CacheVersionKey(userID), c.versionTTL).Err(); err != nil {
+		c.log.Warn("cache version expire failed", "err", err, "user_id", userID)
+	}
 }
 
 func (c *ReportCache) flushDirty(ctx context.Context, userID string) error {
@@ -272,8 +298,11 @@ func (c *ReportCache) skip() bool {
 	return time.Now().Before(c.unavailableUntil)
 }
 
-func (c *ReportCache) noteErr(err error) {
+func (c *ReportCache) noteErr(ctx context.Context, err error) {
 	if err == nil || errors.Is(err, redis.Nil) || errors.Is(err, context.Canceled) {
+		return
+	}
+	if ctx != nil && ctx.Err() != nil {
 		return
 	}
 	c.mu.Lock()

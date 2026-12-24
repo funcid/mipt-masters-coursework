@@ -207,6 +207,62 @@ func TestCreate_ConcurrentBudgetLimit(t *testing.T) {
 	}
 }
 
+type blockingTxRepo struct {
+	memTxRepo
+	started chan struct{}
+}
+
+func (b *blockingTxRepo) Create(ctx context.Context, tx domain.Transaction) error {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestBulkCreate_CancelCountsUnprocessed(t *testing.T) {
+	t.Parallel()
+
+	repo := &blockingTxRepo{
+		memTxRepo: memTxRepo{budgets: map[string]domain.Budget{}},
+		started:   make(chan struct{}, 1),
+	}
+	svc := transaction.NewService(repo, noopCache{}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	items := make([]domain.NewTransactionInput, 6)
+	date := time.Date(2024, 5, 3, 0, 0, 0, 0, time.UTC)
+	for i := range items {
+		items[i] = domain.NewTransactionInput{Amount: 1, Category: "misc", Date: date}
+	}
+
+	done := make(chan transaction.BulkResult, 1)
+	go func() {
+		result, err := svc.BulkCreate(ctx, "u1", items, 2)
+		if err != nil {
+			t.Errorf("bulk create: %v", err)
+		}
+		done <- result
+	}()
+
+	select {
+	case <-repo.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("bulk create did not start")
+	}
+	cancel()
+
+	select {
+	case result := <-done:
+		if result.Created+result.Failed != len(items) {
+			t.Fatalf("created=%d failed=%d, want total %d", result.Created, result.Failed, len(items))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("bulk create did not finish after cancel")
+	}
+}
+
 func TestBulkCreate_DoesNotExceedBudget(t *testing.T) {
 	t.Parallel()
 

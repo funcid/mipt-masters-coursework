@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mipt-masters/expense-analytics/internal/domain"
@@ -35,6 +36,7 @@ func NewService(
 }
 
 func (s *Service) Summary(ctx context.Context, userID string, from, to time.Time) (domain.SummaryReport, error) {
+	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return domain.SummaryReport{}, fmt.Errorf("%w: user_id is required", domain.ErrValidation)
 	}

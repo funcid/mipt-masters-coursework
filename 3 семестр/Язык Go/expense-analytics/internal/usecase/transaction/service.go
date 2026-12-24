@@ -47,11 +47,12 @@ func (s *Service) Create(ctx context.Context, in domain.NewTransactionInput) (do
 	if err := s.txs.Create(ctx, tx); err != nil {
 		return domain.Transaction{}, err
 	}
-	s.invalidateCache(ctx, in.UserID)
+	s.invalidateCache(ctx, tx.UserID)
 	return tx, nil
 }
 
 func (s *Service) List(ctx context.Context, userID string, from, to *time.Time) ([]domain.Transaction, error) {
+	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return nil, fmt.Errorf("%w: user_id is required", domain.ErrValidation)
 	}
@@ -71,6 +72,7 @@ type BulkError struct {
 
 // BulkCreate processes items concurrently with a worker pool. Safe under -race.
 func (s *Service) BulkCreate(ctx context.Context, userID string, items []domain.NewTransactionInput, workers int) (BulkResult, error) {
+	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return BulkResult{}, fmt.Errorf("%w: user_id is required", domain.ErrValidation)
 	}
@@ -117,6 +119,9 @@ func (s *Service) BulkCreate(ctx context.Context, userID string, items []domain.
 		for i, item := range items {
 			select {
 			case <-ctx.Done():
+				for j := i; j < len(items); j++ {
+					outcomes <- outcome{idx: j, err: ctx.Err()}
+				}
 				return
 			case jobs <- job{idx: i, in: item}:
 			}

@@ -113,6 +113,10 @@ func openCache(cfg config.Config, log *slog.Logger) cacheHandle {
 		log.Info("redis cache disabled")
 		return rediscache.NewNoop()
 	}
+	versionTTL := cfg.ReportCacheTTL
+	if cfg.BudgetCacheTTL > versionTTL {
+		versionTTL = cfg.BudgetCacheTTL
+	}
 	cache := rediscache.New(rediscache.Options{
 		Addr:         cfg.RedisAddr,
 		DB:           cfg.RedisDB,
@@ -120,6 +124,7 @@ func openCache(cfg config.Config, log *slog.Logger) cacheHandle {
 		DialTimeout:  cfg.RedisDialTimeout,
 		ReadTimeout:  cfg.RedisReadTimeout,
 		WriteTimeout: cfg.RedisWriteTimeout,
+		VersionTTL:   versionTTL + time.Hour,
 		Log:          log,
 	})
 	log.Info("redis cache configured (lazy connect)", "addr", cfg.RedisAddr, "db", cfg.RedisDB)

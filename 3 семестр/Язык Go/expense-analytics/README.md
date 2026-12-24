@@ -79,7 +79,7 @@ curl -s http://localhost:8080/metrics
 # hit/miss/read_errors/write_errors/invalidate_errors; enabled=false если REDIS_ENABLED=false
 ```
 
-Ключи кэша содержат версию пользователя: `report:summary:<user_id>:<ver>:...` и `budgets:all:<user_id>:<ver>`. Запись транзакции или бюджета делает `INCR cache:ver:<user_id>`, старые ключи истекают по TTL. Список бюджетов кэшируется на 20 секунд.
+Ключи кэша содержат версию пользователя: `report:summary:<user_id>:<ver>:...` и `budgets:all:<user_id>:<ver>`. Запись транзакции или бюджета делает `INCR cache:ver:<user_id>`, старые ключи истекают по TTL. Ключ версии живёт на час дольше TTL данных и продлевается при чтении. Список бюджетов кэшируется на 20 секунд. Некорректные `REDIS_*`, TTL и `JWT_EXPIRES_IN` останавливают старт сервиса.
 
 ### CSV
 

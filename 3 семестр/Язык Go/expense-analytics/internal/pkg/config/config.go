@@ -41,6 +41,39 @@ func Load(envFiles ...string) (Config, error) {
 		_ = godotenv.Load(f)
 	}
 
+	redisDB, err := getEnvInt("REDIS_DB", 0)
+	if err != nil {
+		return Config{}, err
+	}
+	redisEnabled, err := getEnvBool("REDIS_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	redisDial, err := getEnvDuration("REDIS_DIAL_TIMEOUT", 200*time.Millisecond)
+	if err != nil {
+		return Config{}, err
+	}
+	redisRead, err := getEnvDuration("REDIS_READ_TIMEOUT", 150*time.Millisecond)
+	if err != nil {
+		return Config{}, err
+	}
+	redisWrite, err := getEnvDuration("REDIS_WRITE_TIMEOUT", 150*time.Millisecond)
+	if err != nil {
+		return Config{}, err
+	}
+	jwtExpires, err := getEnvDuration("JWT_EXPIRES_IN", 24*time.Hour)
+	if err != nil {
+		return Config{}, err
+	}
+	reportTTL, err := getEnvDuration("REPORT_CACHE_TTL", 30*time.Second)
+	if err != nil {
+		return Config{}, err
+	}
+	budgetTTL, err := getEnvDuration("BUDGET_CACHE_TTL", 20*time.Second)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		AppEnv:          getEnv("APP_ENV", "development"),
 		GatewayHTTPAddr: getEnv("GATEWAY_HTTP_ADDR", ":8080"),
@@ -50,17 +83,36 @@ func Load(envFiles ...string) (Config, error) {
 		PostgresDSN: getEnv("POSTGRES_DSN",
 			"postgres://expense:expense@localhost:5432/expense?sslmode=disable"),
 		RedisAddr:         getEnv("REDIS_ADDR", "localhost:6379"),
-		RedisDB:           getEnvInt("REDIS_DB", 0),
+		RedisDB:           redisDB,
 		RedisPassword:     os.Getenv("REDIS_PASSWORD"),
-		RedisEnabled:      getEnvBool("REDIS_ENABLED", true),
-		RedisDialTimeout:  getEnvDuration("REDIS_DIAL_TIMEOUT", 200*time.Millisecond),
-		RedisReadTimeout:  getEnvDuration("REDIS_READ_TIMEOUT", 150*time.Millisecond),
-		RedisWriteTimeout: getEnvDuration("REDIS_WRITE_TIMEOUT", 150*time.Millisecond),
+		RedisEnabled:      redisEnabled,
+		RedisDialTimeout:  redisDial,
+		RedisReadTimeout:  redisRead,
+		RedisWriteTimeout: redisWrite,
 		LedgerMetricsURL:  getEnv("LEDGER_METRICS_URL", "http://localhost:9101"),
 		JWTSecret:         getEnv("JWT_SECRET", "dev-secret-change-me"),
-		JWTExpiresIn:      getEnvDuration("JWT_EXPIRES_IN", 24*time.Hour),
-		ReportCacheTTL:    getEnvDuration("REPORT_CACHE_TTL", 30*time.Second),
-		BudgetCacheTTL:    getEnvDuration("BUDGET_CACHE_TTL", 20*time.Second),
+		JWTExpiresIn:      jwtExpires,
+		ReportCacheTTL:    reportTTL,
+		BudgetCacheTTL:    budgetTTL,
+	}
+
+	if cfg.RedisDB < 0 {
+		return Config{}, fmt.Errorf("REDIS_DB must be >= 0")
+	}
+	for _, item := range []struct {
+		name  string
+		value time.Duration
+	}{
+		{"REDIS_DIAL_TIMEOUT", cfg.RedisDialTimeout},
+		{"REDIS_READ_TIMEOUT", cfg.RedisReadTimeout},
+		{"REDIS_WRITE_TIMEOUT", cfg.RedisWriteTimeout},
+		{"JWT_EXPIRES_IN", cfg.JWTExpiresIn},
+		{"REPORT_CACHE_TTL", cfg.ReportCacheTTL},
+		{"BUDGET_CACHE_TTL", cfg.BudgetCacheTTL},
+	} {
+		if item.value <= 0 {
+			return Config{}, fmt.Errorf("%s must be > 0", item.name)
+		}
 	}
 
 	if !cfg.RedisEnabled || strings.TrimSpace(cfg.RedisAddr) == "" {
@@ -80,41 +132,41 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
-func getEnvInt(key string, fallback int) int {
+func getEnvInt(key string, fallback int) (int, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return fallback
+		return fallback, nil
 	}
 	n, err := strconv.Atoi(v)
 	if err != nil {
-		return fallback
+		return 0, fmt.Errorf("%s: %w", key, err)
 	}
-	return n
+	return n, nil
 }
 
-func getEnvBool(key string, fallback bool) bool {
+func getEnvBool(key string, fallback bool) (bool, error) {
 	v := strings.TrimSpace(strings.ToLower(os.Getenv(key)))
 	if v == "" {
-		return fallback
+		return fallback, nil
 	}
 	switch v {
 	case "1", "true", "yes", "on":
-		return true
+		return true, nil
 	case "0", "false", "no", "off":
-		return false
+		return false, nil
 	default:
-		return fallback
+		return false, fmt.Errorf("%s: invalid boolean %q", key, v)
 	}
 }
 
-func getEnvDuration(key string, fallback time.Duration) time.Duration {
+func getEnvDuration(key string, fallback time.Duration) (time.Duration, error) {
 	v := os.Getenv(key)
 	if v == "" {
-		return fallback
+		return fallback, nil
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil {
-		return fallback
+		return 0, fmt.Errorf("%s: %w", key, err)
 	}
-	return d
+	return d, nil
 }

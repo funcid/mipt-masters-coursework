@@ -45,14 +45,15 @@ func (s *Service) Upsert(ctx context.Context, in domain.UpsertBudgetInput) (doma
 		return domain.Budget{}, err
 	}
 	if s.cache != nil {
-		if err := s.cache.InvalidateUser(ctx, in.UserID); err != nil {
-			s.log.Warn("cache invalidate failed", "err", err, "user_id", in.UserID)
+		if err := s.cache.InvalidateUser(ctx, saved.UserID); err != nil {
+			s.log.Warn("cache invalidate failed", "err", err, "user_id", saved.UserID)
 		}
 	}
 	return saved, nil
 }
 
 func (s *Service) List(ctx context.Context, userID string) ([]domain.Budget, error) {
+	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return nil, fmt.Errorf("%w: user_id is required", domain.ErrValidation)
 	}

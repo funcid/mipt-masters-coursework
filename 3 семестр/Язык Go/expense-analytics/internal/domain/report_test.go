@@ -22,6 +22,7 @@ func TestCheckBudgetExceeded(t *testing.T) {
 		{name: "within budget", currentSpent: 40, amount: 10, limit: 100, wantErr: nil},
 		{name: "exact limit ok", currentSpent: 90, amount: 10, limit: 100, wantErr: nil},
 		{name: "exceeds budget", currentSpent: 90, amount: 11, limit: 100, wantErr: domain.ErrBudgetExceeded},
+		{name: "cent rounding stays within limit", currentSpent: 10.10, amount: 10.20, limit: 20.30, wantErr: nil},
 	}
 
 	for _, tt := range tests {
