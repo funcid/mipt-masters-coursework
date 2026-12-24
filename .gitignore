@@ -23,10 +23,10 @@ coverage.xml
 .mutmut-cache
 .mutmut_cache
 
-!2 semester/services/qa/mutation_project/htmlcov/
-!2 semester/services/qa/mutation_project/htmlcov/**
+!2 семестр/services/qa/mutation_project/htmlcov/
+!2 семестр/services/qa/mutation_project/htmlcov/**
 
-2 semester/services/qa/*.zip
+2 семестр/services/qa/*.zip
 
 # Tool caches
 .mypy_cache/
@@ -39,8 +39,8 @@ coverage.xml
 *.xlsb
 
 # Sensitive interview transcripts (custdev)
-2 semester/notebooks/startup/custdev/*.txt
+2 семестр/notebooks/startup/custdev/*.txt
 
 # Large webinar downloads and LMS raw dumps (keep transcripts in git)
-3 semester/Бизнес-основы разработки/семинары-группа-2/видео/
-3 semester/Бизнес-основы разработки/семинары-группа-2/raw/
+3 семестр/Бизнес-основы разработки/семинары-группа-2/видео/
+3 семестр/Бизнес-основы разработки/семинары-группа-2/raw/

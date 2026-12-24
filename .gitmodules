@@ -1,15 +1,15 @@
-[submodule "1 semester/services/financial-tracker"]
-	path = 1 semester/services/financial-tracker
+[submodule "1 семестр/services/financial-tracker"]
+	path = 1 семестр/services/financial-tracker
 	url = https://github.com/BHEMBD-25-PP-1/financial-tracker
-[submodule "2 semester/notebooks/startup/funcfund"]
-	path = 2 semester/notebooks/startup/funcfund
+[submodule "2 семестр/notebooks/startup/funcfund"]
+	path = 2 семестр/notebooks/startup/funcfund
 	url = https://github.com/funcid/funcfund
-[submodule "2 semester/services/arch/mipt-msa-hw5"]
-	path = 2 semester/services/arch/mipt-msa-hw5
+[submodule "2 семестр/services/arch/mipt-msa-hw5"]
+	path = 2 семестр/services/arch/mipt-msa-hw5
 	url = https://github.com/funcid/mipt-msa-hw5
-[submodule "2 semester/services/arch/mipt-arch-2026-hw6"]
-	path = 2 semester/services/arch/mipt-arch-2026-hw6
+[submodule "2 семестр/services/arch/mipt-arch-2026-hw6"]
+	path = 2 семестр/services/arch/mipt-arch-2026-hw6
 	url = https://github.com/funcid/mipt-arch-2026-hw6
-[submodule "2 semester/services/dispute-mcp-processing"]
-	path = 2 semester/services/dispute-mcp-processing
+[submodule "2 семестр/services/dispute-mcp-processing"]
+	path = 2 семестр/services/dispute-mcp-processing
 	url = https://github.com/BHEMBD-25-PP-1/dispute-mcp-processing
