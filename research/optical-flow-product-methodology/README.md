@@ -1,8 +1,10 @@
 # Субпиксельная точность оптического потока при изменении разрешения изображений
 
-**[Основная статья, 15 страниц](paper/combined.pdf)** · [Исходник](paper/combined.tex) · Сборка: `python paper/build.py --combined`.
+**[Основная статья](paper/combined.pdf)** · [Исходник](paper/combined.tex) · Сборка: `python paper/build.py --combined`.
 
-[Цветной обзор всех методов](figures/journal_curves_full.pdf) (с. 5) · [Изменения по методам](figures/journal_delta_full.pdf) (с. 8) · [DIS-medium и SEA-RAFT-M](figures/subpixel_gap.pdf) (с. 9).
+[Цветной обзор всех методов](figures/journal_curves_full.pdf) · [Изменения по методам](figures/journal_delta_full.pdf) · [DIS-medium и SEA-RAFT-M](figures/subpixel_gap.pdf) · [Смещения и искажения: подробные результаты](figures/motion_details.pdf).
+
+Для передачи соавтору запустите `python paper/source_bundle.py`. Скрипт собирает `paper/combined-source.zip` и проверяет компиляцию распакованного архива во временном каталоге. Для редактирования достаточно XeLaTeX (два прохода по `combined.tex`); библиотека Python и экспериментальные данные не нужны. В архив включены только использованные рисунки и таблицы, `combined_refs.tex`, `refs.bib` и инструкция. При отсутствии Times New Roman используется Liberation Serif.
 
 Прежние материалы сохранены отдельно: [журнальный макет](paper/article.pdf) для [«Трудов МФТИ»](https://mipt.ru/science/trudy) и [расширенный отчёт](paper/extended.pdf).
 Исследование ведётся отдельно от [проекта по Basalt](../basalt-optical-flow-nn/).
@@ -71,6 +73,27 @@ research/optical-flow-product-methodology/
 - Согласованность рангов плотного потока и оценок в ключевых точках у девяти плотных методов по \(C(1)\): коэффициент Кендалла 0,78–0,94 [на полных выборках](results/sparse_dense_ranks.csv) и 0,83–0,89 [на отложенных парах после настройки](results/heldout_ranks.csv).
 - [Результаты по порогам и масштабу](results/resolution_curves.csv) содержат парные интервалы изменения \(C(\tau)\) при \(\tau=0{,}5;\,1;\,3\) px. [Выбранные параметры](results/resolution_selected.json) фиксированы на всех масштабах; перебор по [плотным](results/resolution_tuning_dense.csv) и [разреженным](results/resolution_tuning_sparse.csv) методам проводился только на настроечных сценах, траекториях или парах. Базовые задержки, FB и прикладные сценарии не являются замерами настроенных конфигураций.
 - [Портреты датасетов](results/dataset_overview.csv) и [наблюдаемые смещения на EuRoC и UZH-FPV](results/dataset_motion_proxy.csv). Последние измерены по принятым прямым и обратным трекам LK, это не эталон. На TartanAir для EPE оставлены только пиксели с `mask == 0`; исходная трактовка кодов маски не используется.
+
+## Величина движения и искажения второго кадра
+
+302 отложенные пары из эксперимента с разрешением и отдельно 640 проверочных пар FlyingChairs. Настройки из `resolution_selected.json` одинаковы для всех пяти выборок, поэтому результаты на Chairs отличаются от контроля с исходными параметрами ниже. Использованы масштабы 100% и 50% по каждой оси, допуски 0,5, 1 и 3 **исходных** пикселя. EuRoC и UZH-FPV не включены: нет эталонного потока.
+
+- [Гистограммы](results/motion_histogram.csv): модуль эталонного смещения в исходных пикселях, границы 0, 1, 2, 5, 10, 20, 40, ∞. Нижняя граница включена, верхняя исключена. `n` — число наблюдений, `share` — доля, `pairs` и `groups` — число пар и групп с наблюдениями. [График](figures/motion_bins.pdf) и [таблица лидеров](paper/tables/motion_leaders.tex).
+- [Точность внутри интервалов](results/motion_accuracy.csv): `hits` — число ошибок строго меньше допуска, `c` — `hits/n`, `rank` — место среди всех методов того же режима. `5+` — отдельная объединённая выборка, не восьмой столбец гистограммы. Пустые интервалы не получают оценку и ранг.
+- [Искажения второго кадра](results/second_frame.csv): `clean` — неизменённая пара (в том числе на Sintel final), `noise` — независимый по RGB и пикселям шум N(0, 10²) с округлением и ограничением [0, 255], `blur` — изотропный гауссов фильтр 7×7, σ=1 исходный пиксель. Два варианта применяются отдельно **до** уменьшения кадра. Реализация шума фиксируется по набору и паре, общая для двух проходов Sintel. `delta_pp` — изменение в п. п. относительно `clean` на том же масштабе. [Рисунок](figures/second_frame.pdf).
+- [Сравнение DIS-medium с SEA-RAFT-M](results/motion_paired.csv): `gap_pp` — разность в п. п. при допуске 0,5 пикселя. Для этой разности и для изменения при искажении в `second_frame.csv` приведены отдельные парные 95%-е интервалы по 5000 повторов, без поправки на множественные сравнения. Единица повторной выборки — сцена Sintel, траектория TartanAir или пара KITTI/FlyingChairs.
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m ofbench.fetch_chairs          # если контрольная выборка ещё не загружена
+python -m ofbench.robustness classical # можно выполнять параллельно с neural
+python -m ofbench.robustness neural
+python -m ofbench.robustness_report    # проверка контроля и экспорт четырёх CSV
+python -m ofbench.robustness_figures   # из CSV без повторного прогона
+python paper/build.py --combined
+```
+
+Обе команды `robustness` поддерживают `--datasets sintel_clean sintel_final kitti15 tartanair chairs_val` для повторного расчёта отдельных выборок. Для сводки нужны все десять файлов `results/raw/robustness_*.npz`. Пары и маски одинаковы для всех условий. Итоги без искажений сверяются с `resolution_curves.csv`.
 
 ## Контроль на FlyingChairs
 
