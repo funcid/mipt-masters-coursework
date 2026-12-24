@@ -8,7 +8,7 @@ import (
 
 type TransactionRepository interface {
 	Create(ctx context.Context, tx Transaction) error
-	List(ctx context.Context, userID string, from, to *time.Time) ([]Transaction, error)
+	List(ctx context.Context, userID string, from, to *time.Time, limit, offset int) ([]Transaction, error)
 	SumByCategory(ctx context.Context, userID, category string, from, to time.Time) (float64, error)
 	SumAllByCategory(ctx context.Context, userID string, from, to time.Time) (map[string]float64, error)
 }

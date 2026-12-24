@@ -80,6 +80,53 @@ func TestCreate_ConcurrentBudgetLimit(t *testing.T) {
 	if spent != 100 {
 		t.Fatalf("spent=%.2f, want 100", spent)
 	}
+
+	var stored float64
+	if err := db.QueryRowContext(ctx, `
+		SELECT spent FROM category_month_spend
+		WHERE user_id = $1 AND category = 'food' AND month = '2024-05-01'
+	`, userID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 100 {
+		t.Fatalf("stored month spend=%.2f, want 100", stored)
+	}
+}
+
+func TestCreate_UsesSpendAccumulatedBeforeBudget(t *testing.T) {
+	db := startPostgres(t)
+	ctx := context.Background()
+	userID := uuid.NewString()
+	users := postgres.NewUserRepo(db)
+	if err := users.Create(ctx, domain.User{
+		ID: userID, Email: userID + "@example.com", Name: "Test", PasswordHash: "hash", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	txs := postgres.NewTransactionRepo(db)
+	date := time.Date(2024, 7, 10, 0, 0, 0, 0, time.UTC)
+	if err := txs.Create(ctx, domain.Transaction{
+		ID: uuid.NewString(), UserID: userID, Amount: 40, Category: "food",
+		Date: date, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	budgets := postgres.NewBudgetRepo(db)
+	if _, err := budgets.Upsert(ctx, domain.Budget{
+		ID: uuid.NewString(), UserID: userID, Category: "food", LimitAmount: 50, Period: "monthly", UpdatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	err := txs.Create(ctx, domain.Transaction{
+		ID: uuid.NewString(), UserID: userID, Amount: 20, Category: "food",
+		Date: date, CreatedAt: time.Now().UTC(),
+	})
+	if !errors.Is(err, domain.ErrBudgetExceeded) {
+		t.Fatalf("got %v, want budget exceeded", err)
+	}
 }
 
 func TestCreate_WaitsForConcurrentBudgetUpsert(t *testing.T) {
@@ -174,6 +221,16 @@ func startPostgres(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 	if err := postgres.Migrate(db); err != nil {
 		t.Fatal(err)
+	}
+	var statementTimeout, lockTimeout string
+	if err := db.QueryRow(`SHOW statement_timeout`).Scan(&statementTimeout); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SHOW lock_timeout`).Scan(&lockTimeout); err != nil {
+		t.Fatal(err)
+	}
+	if statementTimeout != "15s" || lockTimeout != "5s" {
+		t.Fatalf("timeouts statement=%s lock=%s", statementTimeout, lockTimeout)
 	}
 	return db
 }

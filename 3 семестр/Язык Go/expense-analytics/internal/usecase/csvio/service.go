@@ -34,21 +34,25 @@ type ImportError struct {
 }
 
 func (s *Service) Export(ctx context.Context, userID string, from, to *time.Time) (string, string, error) {
-	items, err := s.txs.List(ctx, userID, from, to)
-	if err != nil {
-		return "", "", err
-	}
-
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	_ = w.Write([]string{"date", "amount", "category", "description"})
-	for _, item := range items {
-		_ = w.Write([]string{
-			item.Date.Format("2006-01-02"),
-			strconv.FormatFloat(item.Amount, 'f', 2, 64),
-			item.Category,
-			item.Description,
-		})
+	for offset := 0; ; offset += domain.ExportPageSize {
+		items, err := s.txs.ListPage(ctx, userID, from, to, domain.ExportPageSize, offset)
+		if err != nil {
+			return "", "", err
+		}
+		for _, item := range items {
+			_ = w.Write([]string{
+				item.Date.Format("2006-01-02"),
+				strconv.FormatFloat(item.Amount, 'f', 2, 64),
+				item.Category,
+				item.Description,
+			})
+		}
+		if len(items) < domain.ExportPageSize {
+			break
+		}
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
@@ -65,6 +69,7 @@ func (s *Service) Import(ctx context.Context, userID, content string) (ImportRes
 
 	result := ImportResult{}
 	rowNum := 0
+	dataRows := 0
 	headerSkipped := false
 
 	for {
@@ -107,7 +112,14 @@ func (s *Service) Import(ctx context.Context, userID, content string) (ImportRes
 		if len(record) > 3 {
 			desc = strings.TrimSpace(record[3])
 		}
-		_, err = s.txs.Create(ctx, domain.NewTransactionInput{
+		dataRows++
+		if dataRows > domain.MaxImportRows {
+			if result.Imported > 0 {
+				s.txs.InvalidateCache(ctx, userID)
+			}
+			return result, fmt.Errorf("%w: csv import limit is %d rows", domain.ErrValidation, domain.MaxImportRows)
+		}
+		_, err = s.txs.CreateDeferred(ctx, domain.NewTransactionInput{
 			UserID:      userID,
 			Amount:      amount,
 			Category:    strings.TrimSpace(record[2]),
@@ -120,6 +132,9 @@ func (s *Service) Import(ctx context.Context, userID, content string) (ImportRes
 			continue
 		}
 		result.Imported++
+	}
+	if result.Imported > 0 {
+		s.txs.InvalidateCache(ctx, userID)
 	}
 	return result, nil
 }

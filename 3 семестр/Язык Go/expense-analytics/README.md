@@ -79,6 +79,8 @@ curl -s http://localhost:8080/metrics
 # hit/miss/read_errors/write_errors/invalidate_errors; enabled=false если REDIS_ENABLED=false
 ```
 
+Список транзакций отдаёт не больше 1000 строк. Проверка бюджета читает месячный итог из `category_month_spend` и обновляет его в той же транзакции, что и вставка. CSV-импорт и bulk сбрасывают кэш один раз. У PostgreSQL выставлены `statement_timeout=15s` и `lock_timeout=5s`. Bulk принимает не больше 500 строк и 16 воркеров.
+
 Ключи кэша содержат версию пользователя: `report:summary:<user_id>:<ver>:...` и `budgets:all:<user_id>:<ver>`. Запись транзакции или бюджета делает `INCR cache:ver:<user_id>`, старые ключи истекают по TTL. Ключ версии живёт на час дольше TTL данных и продлевается при чтении. Список бюджетов кэшируется на 20 секунд. Некорректные `REDIS_*`, TTL и `JWT_EXPIRES_IN` останавливают старт сервиса.
 
 ### CSV

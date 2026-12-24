@@ -94,7 +94,7 @@ paths:
     get:
       tags: [transactions]
       security: [{bearerAuth: []}]
-      summary: Список транзакций
+      summary: Список транзакций, не больше 1000 строк
       parameters:
         - in: query
           name: from

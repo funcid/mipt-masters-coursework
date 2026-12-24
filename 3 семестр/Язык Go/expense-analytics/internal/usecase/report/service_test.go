@@ -15,7 +15,7 @@ type memTxRepo struct {
 }
 
 func (m *memTxRepo) Create(context.Context, domain.Transaction) error { return nil }
-func (m *memTxRepo) List(context.Context, string, *time.Time, *time.Time) ([]domain.Transaction, error) {
+func (m *memTxRepo) List(context.Context, string, *time.Time, *time.Time, int, int) ([]domain.Transaction, error) {
 	return nil, nil
 }
 func (m *memTxRepo) SumByCategory(context.Context, string, string, time.Time, time.Time) (float64, error) {

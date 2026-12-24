@@ -6,6 +6,14 @@ import (
 	"time"
 )
 
+const (
+	MaxTransactionList = 1000
+	ExportPageSize     = 500
+	MaxBulkItems       = 500
+	MaxImportRows      = 2000
+	MaxBulkWorkers     = 16
+)
+
 type Transaction struct {
 	ID          string
 	UserID      string

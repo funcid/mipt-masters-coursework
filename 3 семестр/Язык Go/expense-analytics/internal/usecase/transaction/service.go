@@ -30,6 +30,16 @@ func NewService(
 }
 
 func (s *Service) Create(ctx context.Context, in domain.NewTransactionInput) (domain.Transaction, error) {
+	tx, err := s.CreateDeferred(ctx, in)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	s.invalidateCache(ctx, tx.UserID)
+	return tx, nil
+}
+
+// CreateDeferred stores a transaction and leaves cache invalidation to the caller.
+func (s *Service) CreateDeferred(ctx context.Context, in domain.NewTransactionInput) (domain.Transaction, error) {
 	if err := in.Validate(); err != nil {
 		return domain.Transaction{}, err
 	}
@@ -47,16 +57,24 @@ func (s *Service) Create(ctx context.Context, in domain.NewTransactionInput) (do
 	if err := s.txs.Create(ctx, tx); err != nil {
 		return domain.Transaction{}, err
 	}
-	s.invalidateCache(ctx, tx.UserID)
 	return tx, nil
 }
 
 func (s *Service) List(ctx context.Context, userID string, from, to *time.Time) ([]domain.Transaction, error) {
+	return s.ListPage(ctx, userID, from, to, domain.MaxTransactionList, 0)
+}
+
+func (s *Service) ListPage(ctx context.Context, userID string, from, to *time.Time, limit, offset int) ([]domain.Transaction, error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return nil, fmt.Errorf("%w: user_id is required", domain.ErrValidation)
 	}
-	return s.txs.List(ctx, userID, from, to)
+	return s.txs.List(ctx, userID, from, to, limit, offset)
+}
+
+// InvalidateCache drops cached reports and budget lists for the user.
+func (s *Service) InvalidateCache(ctx context.Context, userID string) {
+	s.invalidateCache(ctx, strings.TrimSpace(userID))
 }
 
 type BulkResult struct {
@@ -79,8 +97,11 @@ func (s *Service) BulkCreate(ctx context.Context, userID string, items []domain.
 	if workers <= 0 {
 		workers = 4
 	}
-	if workers > 32 {
-		workers = 32
+	if workers > domain.MaxBulkWorkers {
+		workers = domain.MaxBulkWorkers
+	}
+	if len(items) > domain.MaxBulkItems {
+		return BulkResult{}, fmt.Errorf("%w: bulk items limit is %d", domain.ErrValidation, domain.MaxBulkItems)
 	}
 
 	type job struct {
@@ -108,7 +129,7 @@ func (s *Service) BulkCreate(ctx context.Context, userID string, items []domain.
 				default:
 				}
 				j.in.UserID = userID
-				_, err := s.Create(ctx, j.in)
+				_, err := s.CreateDeferred(ctx, j.in)
 				outcomes <- outcome{idx: j.idx, err: err}
 			}
 		}()
@@ -144,6 +165,9 @@ func (s *Service) BulkCreate(ctx context.Context, userID string, items []domain.
 			continue
 		}
 		result.Created++
+	}
+	if result.Created > 0 {
+		s.invalidateCache(ctx, userID)
 	}
 
 	if ctx.Err() != nil && result.Created == 0 && result.Failed == 0 {

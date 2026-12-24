@@ -43,20 +43,30 @@ func (r *TransactionRepo) Create(ctx context.Context, tx domain.Transaction) (er
 	if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
 		return scanErr
 	}
+
+	month, _ := domain.MonthDateRange(tx.Date)
+	if _, err = sqlTx.ExecContext(ctx, `
+		INSERT INTO category_month_spend (user_id, category, month, spent)
+		VALUES ($1, $2, $3, 0)
+		ON CONFLICT (user_id, category, month) DO NOTHING
+	`, tx.UserID, tx.Category, month); err != nil {
+		return err
+	}
+
+	var spent float64
+	if err = sqlTx.QueryRowContext(ctx, `
+		SELECT spent
+		FROM category_month_spend
+		WHERE user_id = $1 AND category = $2 AND month = $3
+		FOR UPDATE
+	`, tx.UserID, tx.Category, month).Scan(&spent); err != nil {
+		return err
+	}
 	if scanErr == nil && limit.Valid {
-		from, nextMonth := domain.MonthDateRange(tx.Date)
-		var spent sql.NullFloat64
-		if err = sqlTx.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(amount), 0)
-			FROM transactions
-			WHERE user_id = $1 AND category = $2 AND date >= $3 AND date < $4
-		`, tx.UserID, tx.Category, from, nextMonth).Scan(&spent); err != nil {
-			return err
-		}
-		if checkErr := domain.CheckBudgetExceeded(spent.Float64, tx.Amount, limit.Float64); checkErr != nil {
+		if checkErr := domain.CheckBudgetExceeded(spent, tx.Amount, limit.Float64); checkErr != nil {
 			return fmt.Errorf(
 				"%w: category=%s spent=%.2f + amount=%.2f > limit=%.2f",
-				checkErr, tx.Category, spent.Float64, tx.Amount, limit.Float64,
+				checkErr, tx.Category, spent, tx.Amount, limit.Float64,
 			)
 		}
 	}
@@ -67,10 +77,23 @@ func (r *TransactionRepo) Create(ctx context.Context, tx domain.Transaction) (er
 	`, tx.ID, tx.UserID, tx.Amount, tx.Category, tx.Description, tx.Date, tx.CreatedAt); err != nil {
 		return err
 	}
+	if _, err = sqlTx.ExecContext(ctx, `
+		UPDATE category_month_spend
+		SET spent = spent + $4
+		WHERE user_id = $1 AND category = $2 AND month = $3
+	`, tx.UserID, tx.Category, month, tx.Amount); err != nil {
+		return err
+	}
 	return sqlTx.Commit()
 }
 
-func (r *TransactionRepo) List(ctx context.Context, userID string, from, to *time.Time) ([]domain.Transaction, error) {
+func (r *TransactionRepo) List(ctx context.Context, userID string, from, to *time.Time, limit, offset int) ([]domain.Transaction, error) {
+	if limit <= 0 {
+		limit = domain.MaxTransactionList
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	query := `
 		SELECT id, user_id, amount, category, description, date, created_at
 		FROM transactions
@@ -86,8 +109,10 @@ func (r *TransactionRepo) List(ctx context.Context, userID string, from, to *tim
 	if to != nil {
 		query += ` AND date <= $` + itoa(argN)
 		args = append(args, *to)
+		argN++
 	}
-	query += ` ORDER BY date DESC, created_at DESC`
+	query += ` ORDER BY date DESC, created_at DESC LIMIT $` + itoa(argN) + ` OFFSET $` + itoa(argN+1)
+	args = append(args, limit, offset)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {

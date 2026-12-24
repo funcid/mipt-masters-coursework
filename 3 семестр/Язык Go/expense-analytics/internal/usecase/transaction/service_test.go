@@ -41,7 +41,7 @@ func (m *memTxRepo) Create(_ context.Context, tx domain.Transaction) error {
 	return nil
 }
 
-func (m *memTxRepo) List(_ context.Context, userID string, from, to *time.Time) ([]domain.Transaction, error) {
+func (m *memTxRepo) List(_ context.Context, userID string, from, to *time.Time, limit, offset int) ([]domain.Transaction, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]domain.Transaction, 0)
@@ -56,6 +56,13 @@ func (m *memTxRepo) List(_ context.Context, userID string, from, to *time.Time) 
 			continue
 		}
 		out = append(out, item)
+	}
+	if offset > len(out) {
+		return []domain.Transaction{}, nil
+	}
+	out = out[offset:]
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
 	}
 	return out, nil
 }
@@ -260,6 +267,51 @@ func TestBulkCreate_CancelCountsUnprocessed(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("bulk create did not finish after cancel")
+	}
+}
+
+type countingCache struct {
+	noopCache
+	invalidations int
+}
+
+func (c *countingCache) InvalidateUser(context.Context, string) error {
+	c.invalidations++
+	return nil
+}
+
+func TestBulkCreate_InvalidatesCacheOnce(t *testing.T) {
+	t.Parallel()
+
+	txs := &memTxRepo{budgets: map[string]domain.Budget{}}
+	cache := &countingCache{}
+	svc := transaction.NewService(txs, cache, nil)
+	date := time.Date(2024, 5, 4, 0, 0, 0, 0, time.UTC)
+	items := []domain.NewTransactionInput{
+		{Amount: 1, Category: "misc", Date: date},
+		{Amount: 2, Category: "misc", Date: date},
+		{Amount: 3, Category: "misc", Date: date},
+	}
+	result, err := svc.BulkCreate(context.Background(), "u1", items, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Created != 3 {
+		t.Fatalf("created=%d", result.Created)
+	}
+	if cache.invalidations != 1 {
+		t.Fatalf("invalidations=%d, want 1", cache.invalidations)
+	}
+}
+
+func TestBulkCreate_RejectsTooManyItems(t *testing.T) {
+	t.Parallel()
+
+	svc := transaction.NewService(&memTxRepo{budgets: map[string]domain.Budget{}}, noopCache{}, nil)
+	items := make([]domain.NewTransactionInput, domain.MaxBulkItems+1)
+	_, err := svc.BulkCreate(context.Background(), "u1", items, 2)
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("got %v, want validation error", err)
 	}
 }
 
