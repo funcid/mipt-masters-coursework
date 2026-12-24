@@ -47,15 +47,19 @@ func (s *Service) Summary(ctx context.Context, userID string, from, to time.Time
 
 	from = from.UTC().Truncate(24 * time.Hour)
 	to = to.UTC().Truncate(24 * time.Hour)
-	cacheKey := domain.ReportSummaryCacheKey(userID, from.Format("2006-01-02"), to.Format("2006-01-02"))
 
-	if s.cache != nil {
-		if cached, ok, err := s.cache.Get(ctx, cacheKey); err == nil && ok && cached != nil {
+	cacheKey, useCache := s.cacheKey(ctx, userID, from, to)
+	if useCache {
+		cached, ok, err := s.cache.Get(ctx, cacheKey)
+		if err != nil {
+			s.log.Warn("report cache read failed", "err", err, "key", cacheKey)
+		} else if ok && cached != nil {
 			s.log.Info("report cache hit", "key", cacheKey)
 			cached.CacheHit = true
 			return *cached, nil
+		} else {
+			s.log.Info("report cache miss", "key", cacheKey)
 		}
-		s.log.Info("report cache miss", "key", cacheKey)
 	}
 
 	spentByCat, err := s.txs.SumAllByCategory(ctx, userID, from, to)
@@ -89,10 +93,22 @@ func (s *Service) Summary(ctx context.Context, userID string, from, to time.Time
 		report.Categories = append(report.Categories, domain.BuildCategorySpend(cat, spent, budgetMap[cat]))
 	}
 
-	if s.cache != nil {
+	if useCache {
 		if err := s.cache.Set(ctx, cacheKey, report, s.ttl); err != nil {
 			s.log.Warn("failed to cache report", "err", err)
 		}
 	}
 	return report, nil
+}
+
+func (s *Service) cacheKey(ctx context.Context, userID string, from, to time.Time) (string, bool) {
+	if s.cache == nil {
+		return "", false
+	}
+	version, err := s.cache.Version(ctx, userID)
+	if err != nil {
+		s.log.Warn("cache version failed", "err", err, "user_id", userID)
+		return "", false
+	}
+	return domain.ReportSummaryCacheKey(userID, version, from.Format("2006-01-02"), to.Format("2006-01-02")), true
 }

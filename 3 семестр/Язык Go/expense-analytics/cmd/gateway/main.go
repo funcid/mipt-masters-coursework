@@ -47,6 +47,7 @@ func main() {
 	h := gateway.NewHandler(
 		ledgerv1.NewLedgerServiceClient(ledgerConn),
 		authv1.NewAuthServiceClient(authConn),
+		cfg.LedgerMetricsURL,
 	)
 	router := gateway.NewRouter(h, tokens)
 

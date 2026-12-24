@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/mipt-masters/expense-analytics/internal/domain"
@@ -16,12 +18,56 @@ func NewTransactionRepo(db *sql.DB) *TransactionRepo {
 	return &TransactionRepo{db: db}
 }
 
-func (r *TransactionRepo) Create(ctx context.Context, tx domain.Transaction) error {
-	_, err := r.db.ExecContext(ctx, `
+func (r *TransactionRepo) Create(ctx context.Context, tx domain.Transaction) (err error) {
+	sqlTx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = sqlTx.Rollback()
+		}
+	}()
+
+	if _, err = sqlTx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, tx.UserID, tx.Category); err != nil {
+		return err
+	}
+
+	var limit sql.NullFloat64
+	scanErr := sqlTx.QueryRowContext(ctx, `
+		SELECT limit_amount
+		FROM budgets
+		WHERE user_id = $1 AND category = $2
+		FOR UPDATE
+	`, tx.UserID, tx.Category).Scan(&limit)
+	if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
+		return scanErr
+	}
+	if scanErr == nil && limit.Valid {
+		from, nextMonth := domain.MonthDateRange(tx.Date)
+		var spent sql.NullFloat64
+		if err = sqlTx.QueryRowContext(ctx, `
+			SELECT COALESCE(SUM(amount), 0)
+			FROM transactions
+			WHERE user_id = $1 AND category = $2 AND date >= $3 AND date < $4
+		`, tx.UserID, tx.Category, from, nextMonth).Scan(&spent); err != nil {
+			return err
+		}
+		if checkErr := domain.CheckBudgetExceeded(spent.Float64, tx.Amount, limit.Float64); checkErr != nil {
+			return fmt.Errorf(
+				"%w: category=%s spent=%.2f + amount=%.2f > limit=%.2f",
+				checkErr, tx.Category, spent.Float64, tx.Amount, limit.Float64,
+			)
+		}
+	}
+
+	if _, err = sqlTx.ExecContext(ctx, `
 		INSERT INTO transactions (id, user_id, amount, category, description, date, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, tx.ID, tx.UserID, tx.Amount, tx.Category, tx.Description, tx.Date, tx.CreatedAt)
-	return err
+	`, tx.ID, tx.UserID, tx.Amount, tx.Category, tx.Description, tx.Date, tx.CreatedAt); err != nil {
+		return err
+	}
+	return sqlTx.Commit()
 }
 
 func (r *TransactionRepo) List(ctx context.Context, userID string, from, to *time.Time) ([]domain.Transaction, error) {

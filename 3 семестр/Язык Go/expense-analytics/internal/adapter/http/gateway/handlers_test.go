@@ -77,7 +77,7 @@ func (f *fakeLedger) ListBudgets(context.Context, *ledgerv1.ListBudgetsRequest, 
 func setupRouter(t *testing.T, ledger *fakeLedger) http.Handler {
 	t.Helper()
 	tokens := jwtutil.New("test-secret", time.Hour)
-	h := gateway.NewHandler(ledger, &fakeAuth{})
+	h := gateway.NewHandler(ledger, &fakeAuth{}, "")
 	return gateway.NewRouter(h, tokens)
 }
 
@@ -99,6 +99,48 @@ func TestPing(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d", rec.Code)
+	}
+}
+
+func TestMetricsUnavailableWithoutLedgerURL(t *testing.T) {
+	t.Parallel()
+	r := setupRouter(t, &fakeLedger{})
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestMetricsProxy(t *testing.T) {
+	t.Parallel()
+
+	ledgerMetrics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/metrics" {
+			t.Fatalf("path=%s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"hit":2,"miss":1,"read_errors":0,"write_errors":0,"invalidate_errors":0,"enabled":true}`))
+	}))
+	t.Cleanup(ledgerMetrics.Close)
+
+	tokens := jwtutil.New("test-secret", time.Hour)
+	h := gateway.NewHandler(&fakeLedger{}, &fakeAuth{}, ledgerMetrics.URL)
+	r := gateway.NewRouter(h, tokens)
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["hit"] != float64(2) || payload["enabled"] != true {
+		t.Fatalf("payload=%v", payload)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,22 +13,20 @@ import (
 )
 
 type Service struct {
-	txs     domain.TransactionRepository
-	budgets domain.BudgetRepository
-	cache   domain.ReportCache
-	log     *slog.Logger
+	txs   domain.TransactionRepository
+	cache domain.ReportCache
+	log   *slog.Logger
 }
 
 func NewService(
 	txs domain.TransactionRepository,
-	budgets domain.BudgetRepository,
 	cache domain.ReportCache,
 	log *slog.Logger,
 ) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{txs: txs, budgets: budgets, cache: cache, log: log}
+	return &Service{txs: txs, cache: cache, log: log}
 }
 
 func (s *Service) Create(ctx context.Context, in domain.NewTransactionInput) (domain.Transaction, error) {
@@ -35,30 +34,12 @@ func (s *Service) Create(ctx context.Context, in domain.NewTransactionInput) (do
 		return domain.Transaction{}, err
 	}
 
-	budget, err := s.budgets.GetByCategory(ctx, in.UserID, in.Category)
-	if err != nil {
-		return domain.Transaction{}, err
-	}
-	if budget != nil {
-		from, to := monthBounds(in.Date)
-		spent, err := s.txs.SumByCategory(ctx, in.UserID, in.Category, from, to)
-		if err != nil {
-			return domain.Transaction{}, err
-		}
-		if err := domain.CheckBudgetExceeded(spent, in.Amount, budget.LimitAmount); err != nil {
-			return domain.Transaction{}, fmt.Errorf(
-				"%w: category=%s spent=%.2f + amount=%.2f > limit=%.2f",
-				err, in.Category, spent, in.Amount, budget.LimitAmount,
-			)
-		}
-	}
-
 	now := time.Now().UTC()
 	tx := domain.Transaction{
 		ID:          uuid.NewString(),
-		UserID:      in.UserID,
+		UserID:      strings.TrimSpace(in.UserID),
 		Amount:      in.Amount,
-		Category:    in.Category,
+		Category:    domain.NormalizeCategory(in.Category),
 		Description: in.Description,
 		Date:        in.Date.UTC().Truncate(24 * time.Hour),
 		CreatedAt:   now,
@@ -66,9 +47,7 @@ func (s *Service) Create(ctx context.Context, in domain.NewTransactionInput) (do
 	if err := s.txs.Create(ctx, tx); err != nil {
 		return domain.Transaction{}, err
 	}
-	if s.cache != nil {
-		_ = s.cache.InvalidateUser(ctx, in.UserID)
-	}
+	s.invalidateCache(ctx, in.UserID)
 	return tx, nil
 }
 
@@ -168,9 +147,11 @@ func (s *Service) BulkCreate(ctx context.Context, userID string, items []domain.
 	return result, nil
 }
 
-func monthBounds(d time.Time) (time.Time, time.Time) {
-	d = d.UTC()
-	from := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
-	to := from.AddDate(0, 1, 0).Add(-time.Nanosecond)
-	return from, to
+func (s *Service) invalidateCache(ctx context.Context, userID string) {
+	if s.cache == nil {
+		return
+	}
+	if err := s.cache.InvalidateUser(ctx, userID); err != nil {
+		s.log.Warn("cache invalidate failed", "err", err, "user_id", userID)
+	}
 }

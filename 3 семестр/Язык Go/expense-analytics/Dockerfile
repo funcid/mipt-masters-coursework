@@ -11,5 +11,5 @@ FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=builder /out/service /app/service
-EXPOSE 8080 9091 9092
+EXPOSE 8080 9091 9092 9101
 ENTRYPOINT ["/app/service"]

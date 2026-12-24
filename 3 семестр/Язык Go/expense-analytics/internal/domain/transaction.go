@@ -24,6 +24,24 @@ type NewTransactionInput struct {
 	Date        time.Time
 }
 
+// MonthBounds returns the inclusive UTC month range that contains d.
+func MonthBounds(d time.Time) (time.Time, time.Time) {
+	from, next := MonthDateRange(d)
+	return from, next.Add(-time.Nanosecond)
+}
+
+// MonthDateRange returns the UTC month start and the exclusive next month start.
+func MonthDateRange(d time.Time) (time.Time, time.Time) {
+	d = d.UTC()
+	from := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return from, from.AddDate(0, 1, 0)
+}
+
+// NormalizeCategory trims category names so budget checks use a stable key.
+func NormalizeCategory(category string) string {
+	return strings.TrimSpace(category)
+}
+
 func (in NewTransactionInput) Validate() error {
 	if strings.TrimSpace(in.UserID) == "" {
 		return fmt.Errorf("%w: user_id is required", ErrValidation)

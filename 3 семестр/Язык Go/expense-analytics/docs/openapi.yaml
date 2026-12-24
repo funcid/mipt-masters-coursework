@@ -30,6 +30,26 @@ paths:
                   status:
                     type: string
                     example: ok
+  /metrics:
+    get:
+      tags: [health]
+      summary: Счётчики Redis-кэша Ledger
+      responses:
+        "200":
+          description: Cache counters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hit: {type: integer}
+                  miss: {type: integer}
+                  read_errors: {type: integer}
+                  write_errors: {type: integer}
+                  invalidate_errors: {type: integer}
+                  enabled: {type: boolean}
+        "503":
+          description: Ledger metrics unavailable
   /api/auth/register:
     post:
       tags: [auth]

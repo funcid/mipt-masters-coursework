@@ -1,13 +1,16 @@
-.PHONY: tidy test cover race proto up down logs
+.PHONY: tidy test cover race proto up down logs test-integration
 
 tidy:
 	go mod tidy
 
 test:
-	go test ./...
+	go test ./... -p 1
+
+test-integration:
+	go test ./internal/adapter/redis ./internal/adapter/postgres ./internal/usecase/transaction -count=1
 
 cover:
-	go test ./internal/domain ./internal/usecase/transaction ./internal/adapter/http/gateway -coverprofile=cover.out -count=1
+	go test ./internal/domain ./internal/usecase/... ./internal/adapter/http/gateway ./internal/adapter/redis ./internal/adapter/postgres -coverprofile=cover.out -count=1 -p 1
 	go tool cover -func=cover.out
 
 race:

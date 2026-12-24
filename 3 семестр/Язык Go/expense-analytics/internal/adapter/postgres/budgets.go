@@ -16,8 +16,22 @@ func NewBudgetRepo(db *sql.DB) *BudgetRepo {
 	return &BudgetRepo{db: db}
 }
 
-func (r *BudgetRepo) Upsert(ctx context.Context, budget domain.Budget) (domain.Budget, error) {
-	row := r.db.QueryRowContext(ctx, `
+func (r *BudgetRepo) Upsert(ctx context.Context, budget domain.Budget) (out domain.Budget, err error) {
+	sqlTx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	defer func() {
+		if err != nil {
+			_ = sqlTx.Rollback()
+		}
+	}()
+
+	if _, err = sqlTx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`, budget.UserID, budget.Category); err != nil {
+		return domain.Budget{}, err
+	}
+
+	row := sqlTx.QueryRowContext(ctx, `
 		INSERT INTO budgets (id, user_id, category, limit_amount, period, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (user_id, category) DO UPDATE
@@ -27,8 +41,10 @@ func (r *BudgetRepo) Upsert(ctx context.Context, budget domain.Budget) (domain.B
 		RETURNING id, user_id, category, limit_amount, period, updated_at
 	`, budget.ID, budget.UserID, budget.Category, budget.LimitAmount, budget.Period, budget.UpdatedAt)
 
-	var out domain.Budget
-	if err := row.Scan(&out.ID, &out.UserID, &out.Category, &out.LimitAmount, &out.Period, &out.UpdatedAt); err != nil {
+	if err = row.Scan(&out.ID, &out.UserID, &out.Category, &out.LimitAmount, &out.Period, &out.UpdatedAt); err != nil {
+		return domain.Budget{}, err
+	}
+	if err = sqlTx.Commit(); err != nil {
 		return domain.Budget{}, err
 	}
 	return out, nil

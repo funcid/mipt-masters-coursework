@@ -26,6 +26,7 @@ func NewRouter(h *Handler, tokens *jwtutil.Service) http.Handler {
 
 	r.Get("/ping", h.Ping)
 	r.Get("/healthz", h.Ping)
+	r.Get("/metrics", h.Metrics)
 
 	r.Post("/api/auth/register", h.Register)
 	r.Post("/api/auth/login", h.Login)

@@ -19,7 +19,9 @@ curl http://localhost:8080/ping
 # {"status":"ok"}
 ```
 
-Сервисы: `gateway:8080`, `ledger:9091`, `auth:9092`, `migrate` (one-shot Goose), `postgres:5432`, `redis:6379`.
+Сервисы: `gateway:8080`, `ledger:9091`, `ledger metrics:9101`, `auth:9092`, `migrate` (one-shot Goose), `postgres:5432`, `redis:6379`.
+
+Redis — необязательный кэш. Если Redis недоступен, Ledger стартует и читает отчёты/бюджеты из PostgreSQL. Клиент подключается лениво, с короткими таймаутами (`REDIS_DIAL_TIMEOUT`, `REDIS_READ_TIMEOUT`, `REDIS_WRITE_TIMEOUT`). Чтобы полностью выключить кэш: `REDIS_ENABLED=false`.
 
 ## Архитектура
 
@@ -72,9 +74,12 @@ curl -s "http://localhost:8080/api/reports/summary?from=2024-05-01&to=2024-05-31
   -H "Authorization: Bearer $TOKEN"
 # первый вызов: "cache_hit": false  (miss в логах ledger)
 # второй вызов: "cache_hit": true   (hit в логах ledger)
+
+curl -s http://localhost:8080/metrics
+# hit/miss/read_errors/write_errors/invalidate_errors; enabled=false если REDIS_ENABLED=false
 ```
 
-Список бюджетов кэшируется в Redis ключом `budgets:all:<user_id>` на 20 секунд. После `POST /api/budgets` ключ удаляется.
+Ключи кэша содержат версию пользователя: `report:summary:<user_id>:<ver>:...` и `budgets:all:<user_id>:<ver>`. Запись транзакции или бюджета делает `INCR cache:ver:<user_id>`, старые ключи истекают по TTL. Список бюджетов кэшируется на 20 секунд.
 
 ### CSV
 
@@ -105,12 +110,12 @@ curl -s -X POST http://localhost:8080/api/transactions/bulk \
 ## Тесты
 
 ```bash
-go test ./... -coverprofile=cover.out
+go test ./... -p 1 -coverprofile=cover.out
 go tool cover -func=cover.out
 go test ./internal/usecase/transaction -race
 ```
 
-Покрыты: доменные table-driven тесты, use case (budget exceeded + bulk), HTTP-хендлеры Gateway.
+Покрыты: доменные table-driven тесты, use case (budget exceeded + bulk + concurrent budget + report cache), HTTP-хендлеры Gateway. Интеграционные тесты Redis/Postgres используют Testcontainers и пропускаются, если Docker недоступен: hit/miss/TTL, инвалидация по версии, остановленный Redis, `CLIENT PAUSE`, параллельная запись с `FOR UPDATE` и advisory lock.
 
 ## Google Sheets
 
@@ -161,7 +166,7 @@ docker-compose.yml
 | Goose миграции + upsert бюджета | `migrations/`, `BudgetRepo.Upsert` |
 | Budget reject + report + CSV | use case + `/api/reports/summary` + export/import |
 | Unit + HTTP tests + cover.out | `*_test.go` |
-| Redis cache TTL + hit/miss logs | `report.Service` + `budget.Service` + slog |
+| Redis cache TTL + hit/miss + `/metrics` | `report.Service` + `budget.Service` + Redis counters |
 | gRPC Ledger отдельным процессом | `cmd/ledger` |
 | JWT middleware | Gateway + Auth |
 | Google Sheets | `google-sheets/Code.gs` |

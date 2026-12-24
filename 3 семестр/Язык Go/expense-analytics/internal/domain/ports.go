@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"strconv"
 	"time"
 )
 
@@ -25,6 +26,7 @@ type UserRepository interface {
 }
 
 type ReportCache interface {
+	Version(ctx context.Context, userID string) (int64, error)
 	Get(ctx context.Context, key string) (*SummaryReport, bool, error)
 	Set(ctx context.Context, key string, report SummaryReport, ttl time.Duration) error
 	GetBudgets(ctx context.Context, key string) ([]Budget, bool, error)
@@ -33,12 +35,16 @@ type ReportCache interface {
 	InvalidateUser(ctx context.Context, userID string) error
 }
 
-func ReportSummaryCacheKey(userID, from, to string) string {
-	return "report:summary:" + userID + ":" + from + ":" + to
+func ReportSummaryCacheKey(userID string, version int64, from, to string) string {
+	return "report:summary:" + userID + ":" + strconv.FormatInt(version, 10) + ":" + from + ":" + to
 }
 
-func BudgetsCacheKey(userID string) string {
-	return "budgets:all:" + userID
+func BudgetsCacheKey(userID string, version int64) string {
+	return "budgets:all:" + userID + ":" + strconv.FormatInt(version, 10)
+}
+
+func CacheVersionKey(userID string) string {
+	return "cache:ver:" + userID
 }
 
 type TokenService interface {

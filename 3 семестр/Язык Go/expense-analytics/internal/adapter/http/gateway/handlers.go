@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
+	"time"
 
 	authv1 "github.com/mipt-masters/expense-analytics/api/gen/auth/v1"
 	ledgerv1 "github.com/mipt-masters/expense-analytics/api/gen/ledger/v1"
@@ -12,16 +14,53 @@ import (
 )
 
 type Handler struct {
-	ledger ledgerv1.LedgerServiceClient
-	auth   authv1.AuthServiceClient
+	ledger           ledgerv1.LedgerServiceClient
+	auth             authv1.AuthServiceClient
+	ledgerMetricsURL string
+	httpClient       *http.Client
 }
 
-func NewHandler(ledger ledgerv1.LedgerServiceClient, auth authv1.AuthServiceClient) *Handler {
-	return &Handler{ledger: ledger, auth: auth}
+func NewHandler(ledger ledgerv1.LedgerServiceClient, auth authv1.AuthServiceClient, ledgerMetricsURL string) *Handler {
+	return &Handler{
+		ledger:           ledger,
+		auth:             auth,
+		ledgerMetricsURL: strings.TrimRight(ledgerMetricsURL, "/"),
+		httpClient:       &http.Client{Timeout: 2 * time.Second},
+	}
 }
 
 func (h *Handler) Ping(w http.ResponseWriter, _ *http.Request) {
 	apperr.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) Metrics(w http.ResponseWriter, r *http.Request) {
+	if h.ledgerMetricsURL == "" {
+		apperr.WriteJSON(w, http.StatusServiceUnavailable, apperr.ErrorBody{
+			Error: "metrics_unavailable", Message: "ledger metrics url is not configured",
+		})
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, h.ledgerMetricsURL+"/metrics", nil)
+	if err != nil {
+		apperr.WriteError(w, err)
+		return
+	}
+	resp, err := h.httpClient.Do(req)
+	if err != nil {
+		apperr.WriteJSON(w, http.StatusServiceUnavailable, apperr.ErrorBody{
+			Error: "metrics_unavailable", Message: err.Error(),
+		})
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		apperr.WriteError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(body)
 }
 
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +151,7 @@ func (h *Handler) UpsertBudget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := h.ledger.UpsertBudget(r.Context(), &ledgerv1.UpsertBudgetRequest{
-		UserId: middleware.UserIDFromContext(r.Context()),
+		UserId:   middleware.UserIDFromContext(r.Context()),
 		Category: body.Category, LimitAmount: body.LimitAmount, Period: body.Period,
 	})
 	if err != nil {

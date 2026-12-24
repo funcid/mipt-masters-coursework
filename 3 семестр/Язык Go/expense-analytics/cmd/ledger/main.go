@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	ledgergrpc "github.com/mipt-masters/expense-analytics/internal/adapter/grpc/ledger"
 	"github.com/mipt-masters/expense-analytics/internal/adapter/postgres"
 	rediscache "github.com/mipt-masters/expense-analytics/internal/adapter/redis"
+	"github.com/mipt-masters/expense-analytics/internal/domain"
 	"github.com/mipt-masters/expense-analytics/internal/pkg/config"
 	budgetuc "github.com/mipt-masters/expense-analytics/internal/usecase/budget"
 	"github.com/mipt-masters/expense-analytics/internal/usecase/csvio"
@@ -21,6 +23,12 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/reflection"
 )
+
+type cacheHandle interface {
+	domain.ReportCache
+	rediscache.MetricsProvider
+	Close() error
+}
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -40,20 +48,30 @@ func main() {
 	}
 	defer db.Close()
 
-	cache, err := rediscache.New(cfg.RedisAddr, cfg.RedisDB, cfg.RedisPassword)
-	if err != nil {
-		log.Error("redis", "err", err)
-		os.Exit(1)
-	}
+	cache := openCache(cfg, log)
 	defer cache.Close()
-	log.Info("redis connected", "addr", cfg.RedisAddr, "db", cfg.RedisDB)
 
 	txRepo := postgres.NewTransactionRepo(db)
 	budgetRepo := postgres.NewBudgetRepo(db)
-	txSvc := txuc.NewService(txRepo, budgetRepo, cache, log)
-	budgetSvc := budgetuc.NewService(budgetRepo, cache, cfg.BudgetCacheTTL)
+	txSvc := txuc.NewService(txRepo, cache, log)
+	budgetSvc := budgetuc.NewService(budgetRepo, cache, cfg.BudgetCacheTTL, log)
 	reportSvc := reportuc.NewService(txRepo, budgetRepo, cache, cfg.ReportCacheTTL, log)
 	csvSvc := csvio.NewService(txSvc)
+
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", rediscache.MetricsHandler(cache))
+	metricsServer := &http.Server{
+		Addr:              cfg.LedgerHTTPAddr,
+		Handler:           metricsMux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		log.Info("ledger metrics HTTP started", "addr", cfg.LedgerHTTPAddr)
+		if err := metricsServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Error("metrics serve", "err", err)
+			stop()
+		}
+	}()
 
 	lis, err := net.Listen("tcp", cfg.LedgerGRPCAddr)
 	if err != nil {
@@ -75,6 +93,9 @@ func main() {
 
 	<-ctx.Done()
 	log.Info("shutting down ledger")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = metricsServer.Shutdown(shutdownCtx)
 	stopped := make(chan struct{})
 	go func() {
 		server.GracefulStop()
@@ -85,4 +106,22 @@ func main() {
 	case <-time.After(5 * time.Second):
 		server.Stop()
 	}
+}
+
+func openCache(cfg config.Config, log *slog.Logger) cacheHandle {
+	if !cfg.RedisEnabled {
+		log.Info("redis cache disabled")
+		return rediscache.NewNoop()
+	}
+	cache := rediscache.New(rediscache.Options{
+		Addr:         cfg.RedisAddr,
+		DB:           cfg.RedisDB,
+		Password:     cfg.RedisPassword,
+		DialTimeout:  cfg.RedisDialTimeout,
+		ReadTimeout:  cfg.RedisReadTimeout,
+		WriteTimeout: cfg.RedisWriteTimeout,
+		Log:          log,
+	})
+	log.Info("redis cache configured (lazy connect)", "addr", cfg.RedisAddr, "db", cfg.RedisDB)
+	return cache
 }
