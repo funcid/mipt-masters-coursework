@@ -27,3 +27,15 @@ LMS: https://netology.ru/profile/program/bhembd-25-moii-3/lessons/702178/lesson_
 - `HW_03_ML_2025.ipynb` — поиск похожих текстов (TF-IDF / Word2Vec / BERT) на 20 Newsgroups
 
 Дедлайн: 14.12.2025
+
+## ДЗ4
+
+Файлы в [`ДЗ4/`](ДЗ4/):
+
+- `HW_04_ML_2025.ipynb` — решение (MLflow, Pipeline, FastAPI, Docker)
+- `app.py` — FastAPI-сервис с эндпоинтом `/predict`
+- `best_model.pkl` — пайплайн `StandardScaler + RandomForestClassifier`
+- `Dockerfile`, `requirements.txt` — сборка образа `funcid/ml_model_api:latest`
+- `client.py` — мини-клиент для проверки API
+
+Дедлайн: 21.12.2025

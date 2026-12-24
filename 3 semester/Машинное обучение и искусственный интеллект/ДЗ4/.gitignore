@@ -1,0 +1,6 @@
+__pycache__/
+.ipynb_checkpoints/
+mlruns/
+artifacts/
+model.pkl
+*.pyc
